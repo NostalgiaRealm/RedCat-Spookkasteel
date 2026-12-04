@@ -138,6 +138,13 @@ Three configuration files, all in `dist/` after packaging (their sources are in 
 | `nginx-redcatspookkasteel-test.conf` | `/etc/nginx/snippets/redcatspookkasteel-recomp-test.conf` | A temporary address, `/redcatspookkasteel-test/`, to try the upload on the real server |
 | `nginx-redcatspookkasteel.conf` | `/etc/nginx/snippets/redcatspookkasteel-recomp.conf` | The two final locations: this port, and the old one at `classic/` |
 
+**Security headers (since 2026-11-16).** The server's security headers (HSTS, CSP, X-Frame-Options, …) live in
+`/etc/nginx/snippets/security-headers.conf` and are included at server level of the games site. nginx does not pass
+server-level `add_header` lines into a location that has `add_header` lines of its own, so the port's location (and the
+test location) include that snippet again: `include /etc/nginx/snippets/security-headers.conf;`. Keep that line when
+these files change; without it nginx raises no error, but this game's pages lose the security headers. The snippet must
+exist on the server (`nginx -t` fails otherwise). Background: `Selfhost website/DigiAdvies/server-tls/README.md`.
+
 **Not run through nginx here**: none is installed on the development machine. The package was
 checked behind a stand-in server that answers as these files describe (`tools/serve-site.mjs`),
 which says nothing about nginx accepting them. That is what the temporary address is for:
@@ -275,9 +282,17 @@ Instellingen → Meer instellingen) opens the old version with its own saved gam
 
 **Going back** (*server*):
 
+In `SITEFILE`, put the old location block back in place of the line
+`include /etc/nginx/snippets/redcatspookkasteel-recomp.conf;` (the block is in the JavaScript
+port's `docs/nginx-hosting.md`, with `alias …/redcat-website/;`), then:
+
 ```bash
-sudo cp ~/games-site.before-recomp.conf SITEFILE && sudo nginx -t && sudo systemctl reload nginx
+sudo nginx -t && sudo systemctl reload nginx
 ```
+
+Do not copy `~/games-site.before-recomp.conf` back over the site file: it was saved on
+2026-11-15, and the server's configuration has changed since (the security headers on
+2026-11-16, other games), which that copy would undo.
 
 Nothing in a visitor's browser has to be undone: this port never changes the old version's data.
 Files a browser kept from this port lie under other addresses than the old port's and are not
@@ -347,8 +362,9 @@ On 13 November 2026, on the development machine, package revision `4a03abf07c8a`
 
 Not checked:
 
-- **nginx** with the three configuration files, and the public site with this port on it.
-  Nothing was uploaded. Steps 3 to 6 are how that gets checked.
+- Steps 1 to 6 were carried out on 2026-11-15: nginx accepted the configuration, and
+  `tools/site-check.mjs` and `tools/legacy-check.mjs` passed against the public address. Later
+  updates went through `tools/deploy-site.sh` (2.0.1, 2.0.2).
 - **Firefox and Safari**: neither was run. Playwright's Firefox 146 and its Linux build of WebKit 26
   (Safari's engine, not Safari) were, once, against the development server and the packaged site
   behind `tools/serve-site.mjs` (2026-11-14): both got the page isolated and a world on screen from
