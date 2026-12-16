@@ -1,5 +1,7 @@
 # RedCat Spookkasteel — cross-platform reconstruction
 
+**Full functional parity testing against the original has not been run.** This port is not 100% checked. An earlier campaign test completed all five levels without cheats, but did not compare every feature with the original. See [the campaign report](docs/campaign-validation-2026-10-18.md) and [the remaining differences](docs/native-parity-audit.md).
+
 A modern reconstruction of **RedCat Spookkasteel**, Davilex's 2000 Windows game. Explore five haunted worlds as RedCat, solve puzzles, collect potions and mirror pieces, and face the original enemies and bosses.
 
 The project brings the original levels, artwork, animation, Dutch dialogue and game scripts to **Linux, Windows and web browsers**, with widescreen resolutions, modern controls and improved saving. It uses a new JavaScript game engine built with **Three.js/WebGL 2**, packaged for desktop with **Electron**.
