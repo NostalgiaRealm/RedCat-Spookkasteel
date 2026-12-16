@@ -1,0 +1,15 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "RedCat Spookkasteel",
+  "wikidata": "Q124045759",
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "original": { "region": "Netherlands", "revision": "1.0.1.0", "sha1": "b89ffb65760073dce2065e34eba679c5a69ffb53" },
+  "project": "RedCat Spookkasteel, recompiled",
+  "status": "released",
+  "targets": ["Browser", "Windows", "Linux", "macOS", "Android"],
+  "approach": "RcHcGame.dat (game logic, Genesis3D engine, Davi-Script runtime) statically recompiled from x86 to WebAssembly at build time; Genesis3D's render driver reimplemented on WebGL 2; the Delphi menu RcHcMenu.dat rebuilt in HTML from its forms; Electron for the desktop builds, a WebView app for Android",
+  "maintainers": [{ "name": "NostalgiaRealm", "link": "https://github.com/NostalgiaRealm" }],
+  "mirrors": ["https://gitlab.com/Nostalgia_Realm/RedCat-Spookkasteel"],
+  "notes": "The Dutch edition, version 1.0.1.0 of 19 June 2001. sha1 is that of RcHcGame.dat, the file the recompiler is built from. All five worlds boot and play, with save states, controller and touch controls, widescreen and render settings; no world has been played to its end by hand yet. Versions up to 1.0.8 were a JavaScript reconstruction, kept on the javascript-port branch. The repository also holds a decompilation of the original modules (Ghidra output, not rebuildable source) and the recovered level scripts."
+}
