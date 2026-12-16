@@ -1,5 +1,7 @@
 # RedCat Spookkasteel, recompiled
 
+**Full functional parity testing against the original has not been run.** This port is not 100% checked. Earlier checks covered parts of the game only. See [the plan and status](PLAN.md).
+
 The original game module of Davilex's *RedCat Spookkasteel* (2000), `RcHcGame.dat`, recompiled from x86 to WebAssembly and running in the browser. The game logic, the Genesis3D engine, the Davi-Script runtime, collision, AI, cutscenes and the in-game menu are the original code. What is new is the layer underneath: Windows calls, input, sound output and a WebGL render driver.
 
 This is a separate project next to the JavaScript reconstruction in `../RCSPOOK_NEW` and the Nintendo DS version in `../RCSPOOK_DS`. It was started on 2026-11-12 and is at an early stage: see [`PLAN.md`](PLAN.md) for what works and what is missing.
