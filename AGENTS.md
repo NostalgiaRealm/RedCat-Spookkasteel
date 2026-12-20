@@ -11,6 +11,12 @@ Start with [LOCAL_LLM_INSTRUCTIONS](LOCAL_LLM_INSTRUCTIONS). It records the owne
 | Assets or original behavior | `assets/` and `data/` are the runtime inputs. [docs/asset-formats.md](docs/asset-formats.md) and [the original decompilation](RC_ORIGINAL_DECOMPILED/README.md) describe their formats and the comparison corpus. |
 | Page, wrappers and distribution | `index.html` loads the generated `src/game.bundle.js` and CSS in `src/`. [source/README.md](source/README.md) explains the edit and bundle path. `electron/`, `android/`, [docs/building.md](docs/building.md) and [ANDROID.md](ANDROID.md) cover packaging. |
 
+## Public source builds and independent hosting
+
+For each release, verify a fresh clone of the public GitHub tag can build a playable browser export and personal Windows, Linux and macOS packages using its documented public inputs. Keep the GitLab mirror equivalent. Include the required runtime assets, dependency locks, packaging configuration and restoration steps. Check large inputs by hash. Document any missing public inputs or unverified platforms. Keep personal packaging independent of maintainer credentials, signing and upload steps.
+
+Document how to serve the complete browser export on a separate website. Record the output directory, base path and required MIME types, HTTPS, ranges, headers and cache settings. Test the export from a separate origin with a clean profile through a real gameplay action with sound and save/reopen where supported. Verify the same files are served without depending on the maintainer’s site or original CD. Link the build commands, hosting steps and evidence from README.md and the release notes. [Shared porting rule](/home/rick/Documents/Work/Ports/preferences/source-builds-and-self-hosting.md)
+
 ## Standing rules for port changes
 
 Fix every bug you find in the port, including defects inherited from the original game. Correct behavior takes priority over reproducing a native bug. Cover visual glitches, audio, video and synchronization problems, input, gameplay, saves, crashes, deadlocks and softlocks. Preserve intended mechanics and keep the original files unchanged.
