@@ -1,6 +1,6 @@
 # RedCat Spookkasteel — cross-platform reconstruction
 
-**Full functional parity testing against the original has not been run.** This port is not 100% checked. An earlier campaign test completed all five levels without cheats, but did not compare every feature with the original. See [the campaign report](docs/campaign-validation-2026-10-18.md) and [the remaining differences](docs/native-parity-audit.md).
+Tested: a fresh Normal campaign completed all five levels without cheats (instrumented source run, 15–18 October 2026); not every feature was compared with the original. See [the campaign report](docs/campaign-validation-2026-10-18.md), [platform status](docs/portability.md) and [the remaining differences](docs/native-parity-audit.md).
 
 A modern reconstruction of **RedCat Spookkasteel**, Davilex's 2000 Windows game. Explore five haunted worlds as RedCat, solve puzzles, collect potions and mirror pieces, and face the original enemies and bosses.
 
