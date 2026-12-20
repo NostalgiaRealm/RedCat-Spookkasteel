@@ -2,6 +2,8 @@
 
 Updated 2026-12-04. Released as 2.0.0 (2026-11-15), 2.0.1 (2026-11-15) and 2.0.2 (2026-11-22) on GitHub and GitLab, live at <https://games.nostalgiarealm.com/redcatspookkasteel/> since 2026-11-15. For the architecture and how to continue, read [`docs/LLM_GUIDE.md`](docs/LLM_GUIDE.md).
 
+> **2026-12-20:** the full test matrix is no longer required. Testing follows [the shared testing rule](/home/rick/Documents/Work/Ports/preferences/functional-parity.md): shared-layer checks, one representative world played through with save and relaunch, a smoke test of the rest and the listed configurations. Untested matrix rows and coverage gaps below are not open work; known defects stay open and existing results stay as evidence.
+
 ## Architecture decision
 
 `RcHcGame.dat` is recompiled statically from x86 to WebAssembly and runs as shipped. A JavaScript host gives it the Windows services it asks for. Three things are not the original code:
