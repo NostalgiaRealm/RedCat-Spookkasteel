@@ -205,11 +205,13 @@ export default function ({ m, host, opt, stop, time }) {
       out({ events: ev.map((e) => [e.what, e.what === 'play' ? e.from : e.pos]), playing: !!(level && level.playing), bytesPerSecond: level ? level.frequency * level.blockAlign : 0 });
     },
 
-    // the Graveyard: at the wall beside the descending passage, the world polygons the driver marks as "every texel drawn"
+    // the Graveyard: at the wall beside the descending passage, the world polygons the driver marks as "every texel drawn".
+    // In first person: the port's third-person camera rises over RedCat with his back to a wall and from there sees one
+    // strip, not both (2026-12-21: a 360-degree sweep gave at most 1 a frame; first person at this heading 2)
     *trim() {
       let [k, esp] = yield;
       while (!controlled(k)) [k, esp] = yield;
-      u8[k.engine + 0x48] = 0; put(esp, k, [930, 582, -2000]); host.look.turn(Math.PI, 0);
+      u8[k.engine + 0x48] = 0; put(esp, k, [930, 582, -2000]); host.look.turn(Math.PI, 0); host.look.setFirstPerson(true);
       for (let j = 0; j < 120; j++) [k, esp] = yield;
       const before = host.gdriver.trimPolys, frames = host.gdriver.frames;
       for (let j = 0; j < 60; j++) [k, esp] = yield;

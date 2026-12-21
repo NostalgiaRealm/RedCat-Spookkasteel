@@ -40,9 +40,9 @@ site/
 ├── index.html, build.json    the page; what was built (revision, date, sizes)
 ├── app/<revision>/
 │   ├── source/               the scripts and style sheets of the page and of the game thread
-│   └── game/                 spook.wasm (the recompiled game module), its tables, files.json, preload.json
+│   └── game/                 spook.wasm (the recompiled game module), its tables, files.json, preload.json, packs.json, art.json
 ├── assets/                   the menu's artwork, voices, music, the three movies, the help text
-└── data/                     the original game files the game module reads (1,435 files)
+└── data/                     the original game files the game module reads (1,435 files), and packs/ (tools/packs.mjs)
 ```
 
 About 141 MB, 184 MB on disk with the `.gz` copies. No program of the original game is in it
@@ -68,28 +68,69 @@ tool, test or note of this project.
 ## How the game's files reach the browser
 
 The game module reads its files as the original did: it opens one, reads it, goes on. In a
-browser every first read is a request, and the game thread waits for the answer. A world reads
-526 to 615 files when it starts, so over a network that was one request after the other.
+browser every first read would be a request with the game thread waiting: a world reads 526 to
+615 files when it starts. Since 2.0.3 those files come in **packs** (`tools/packs.mjs`): the files
+a world reads together, joined into one file, under `data/packs/<group>.<hash>.pack`, with the
+list of which file lies where in `app/<revision>/game/packs.json`.
 
-- **At the start of a world** the game thread first fetches the files that world reads when it
-  starts, sixteen at a time, and only then starts the game (`source/web/worker.js`; the status
-  line shows "Het spel laden… 40%"). The lists are in `game/preload.json`, measured by running
-  each world for 90 seconds of game time in the Node runner (`tools/build-preload.mjs`).
-- **Later** the game asks for more: mostly the voices of the story. The page fetches the sounds
-  and voices that the world's level files name, one after the other in the background, so that
-  the game's own request is answered from the browser's cache. That list is inferred from names
-  in the level files, not measured.
-- **Anything else** is fetched whole on its first use, with the game waiting. This is also what
-  happens without `preload.json`, and when a file of a list cannot be fetched.
+| Pack | Size | Holds |
+| --- | --- | --- |
+| `common` | 8.0 MB (4.8 MB as `.gz`) | the 471 files every world reads at its start |
+| `w1` … `w5` | 9.2 to 15.0 MB | what that world reads at its start besides |
+| `w1-later` … `w5-later` | 1.9 to 6.1 MB | the sounds and voices the world's level files name that it does not read at its start |
+
+- **At the start of a world** the game thread fetches `common` and the world's pack together,
+  then starts the game (`source/web/worker.js`; the status line shows "Het spel laden… 40%"). The
+  lists come from `game/preload.json`, measured by running each world for 90 seconds of game time
+  in the Node runner (`tools/build-preload.mjs`).
+- **While it runs** the page fetches the world's `-later` pack in the background, so that the
+  game's own request for a voice is answered from the browser's cache.
+- **A change of world** in an adventure: the first file of the next world that the game asks for
+  brings that world's pack, with the game's loading screen on. One request.
+- **Anything else** is fetched by itself on its first use, with the game waiting: a file in no
+  pack, and every file on a server without the packs (the original files stay in `data/` too).
 - **A file is not kept in memory** after the game has read it (the game has its own copy; on a
-  phone the 17 to 24 MB matter). Should the game read it again, it is fetched again with the game
-  waiting, and kept from then on. That second fetch is answered from the browser's cache only
-  when the server lets `data/` be kept (the `Cache-Control` rule below); with `no-cache` it is a
-  request to the server each time.
+  phone the 17 to 24 MB matter). Should the game read it again, its pack is fetched again, from
+  the browser's cache when the server lets `data/` be kept (the `Cache-Control` rule below).
+  The sounds of a `-later` pack stay.
+- **The page** is one script (`app/<revision>/source/web/page.js`), one style sheet, and the three
+  workers' scripts, each bundled with esbuild (`tools/package.mjs`). The menu's 125 pictures come
+  as one file, `assets/menu/menu.<hash>.pack` (`source/menu/art.js`), apart from those the first
+  screen shows before any script runs.
 
-Changing world inside one adventure (world 1 finished, world 2 loads) is the third case: the
-next world's own files (55 to 144 of them) are fetched one after the other behind the game's
-loading screen. Not measured.
+Packs and bundles are named by their content, so an unchanged pack keeps its address and the
+browser's copy from one release to the next. The desktop and Android packages leave the packs
+out: there every file is at hand.
+
+### Requests, and a host with a request limit
+
+Measured with `node tools/rate-limit-check.mjs` (headless Chromium, the packaged site from
+`tools/serve-site.mjs`, an empty cache; 2.0.3):
+
+| From an empty cache | Requests |
+| --- | --- |
+| to the menu | 35 |
+| into world 1 (Avontuur) to playable input, plus 8 s of play | 31 |
+| the change to world 2, plus 8 s of play | 1 |
+
+Up to 2.0.2 the same start into world 1 made 168 requests and the world's own files another 526
+to 615. Shared hosting often answers HTTP 429 when one visitor asks for too much in a short time.
+Every download of the game goes through one gate (`source/web/fetch-gate.js`), in the page and in
+the game thread alike, which share it: on 429 or 503 all downloads wait, for the `Retry-After`
+the server sends or else 1, 2, 4, 8, 16 and 30 s, then go on, three at a time. An answer is only
+taken with the expected status and length, so an error page never becomes game data. The player
+sees "De server is even bezet…" while it waits. When the game thread waits for a file and the
+server still refuses after those waits, the game stands still and asks: "Opnieuw proberen", with
+the file and the answer named; progress is kept. Not through the gate, because the browser
+fetches them before any script runs: `index.html`, the page's script and style sheet, the
+pictures of the first screen and the icon. The movies and the menu's voices are elements of the
+page: a movie that fails while the server refuses is asked for once more after the wait; a menu
+voice that fails is left out.
+
+A low limit makes loading slow, not impossible: with 10 requests per 10 seconds world 1 was
+playable after 26 to 34 s (simulated, see `docs/functional-parity.md`). If your host lets you,
+raise the limit for the game's folder. Needed besides: `application/wasm` for `.wasm`, byte
+ranges for the movies, and the isolation headers below.
 
 ## The server as it is, and what changes
 
@@ -228,8 +269,8 @@ first time the port runs from the real server in a real browser, with sound. Use
 window for it: your normal window would take over your own old players at this temporary address
 already, and you would not see the notice at the real one.
 
-Before going on, look for anything on the server that counts requests: a world start is about
-600 requests in two or three seconds from one address.
+Before going on, look for anything on the server that counts requests: a cold start into a world
+is about 65 requests in a few seconds from one address (35 for the menu, 31 for the world).
 
 ```bash
 sudo grep -rn 'limit_req\|limit_conn' /etc/nginx/ ; sudo fail2ban-client status 2>/dev/null
@@ -298,6 +339,71 @@ Nothing in a visitor's browser has to be undone: this port never changes the old
 Files a browser kept from this port lie under other addresses than the old port's and are not
 used by it.
 
+## On another website
+
+`dist/site/` is the whole browser version. It needs no source tree, original CD, account or service of
+this project's site. Upload all of it, including `app/`, `assets/`, `data/` and the `.gz` copies, to a
+folder of your server. A smaller example uses nginx with the folder at `/redcatspookkasteel/`. Any
+other path works the same way: change the prefix in all three places, including the cache `map`. The
+same block works at a domain root with `location /` and `alias` replaced by `root`.
+
+```nginx
+# in the http block
+map $uri $redcat_cache_control {
+    default                                  "no-cache";
+    ~^/redcatspookkasteel/app/               "public, max-age=31536000, immutable";
+    ~^/redcatspookkasteel/data/              "public, max-age=31536000, immutable";
+    ~^/redcatspookkasteel/assets/            "public, max-age=86400";
+}
+# in the server block
+location = /redcatspookkasteel { return 301 /redcatspookkasteel/; }
+location /redcatspookkasteel/ {
+    alias /srv/www/redcatspookkasteel/;          # the contents of dist/site/
+    index index.html;
+    include /etc/nginx/mime.types;               # needs application/wasm and application/javascript
+    types { audio/wav wav; }
+    add_header Cross-Origin-Opener-Policy   "same-origin"  always;
+    add_header Cross-Origin-Embedder-Policy "require-corp" always;
+    add_header Cache-Control $redcat_cache_control;
+    gzip_static on;
+}
+```
+
+- **HTTPS is required**, except on `localhost`. The game threads need `SharedArrayBuffer`, which a
+  browser allows only in a secure context with these two isolation headers. Without them, the page
+  says so and does not start.
+- **Byte ranges** for the movies in `assets/media/` are nginx's default. Other servers must answer
+  `Range` with `206`.
+- **Caching:** `no-cache` for the page, so a new build is seen at once. Use `immutable` below `app/` and
+  `data/`, whose names change with their content, and one day for `assets/`. For a new build,
+  upload `app/<revision>/` first, then `index.html`. Leave the previous `app/<revision>/` folder for
+  pages that are still open ("A later build").
+- **Saves** stay in the visitor's browser, per website address. A copy on another address starts with
+  its own empty players and saves.
+- **Check it:** `npm run site:check -- --url https://your.site/redcatspookkasteel/`. It compares every
+  file and header with your `dist/site/`. Then run
+  `node tools/worlds-check.mjs --url https://your.site/redcatspookkasteel/ --worlds 1`. It plays a world
+  for a moment with sound and checks that every file came from your address.
+
+Tested on 2026-12-21 with nginx 1.22.1 on `http://localhost:4380/redcatspookkasteel/`. That is a separate
+origin from the project's development server, with this block and a hard-linked copy of `dist/site/`
+alone. Results: `site:check` passed. `worlds-check` passed for the Forest and the Graveyard: control,
+picture, sound, input, and all 34 answers from that address.
+
+Save and continue were checked on the same copy:
+- `menu-check --only desktop` (83 ok) covered a new player, the volumes written to the player file, a game, Spel stoppen
+  leaving a save state, and an adventure continued from it.
+- `savestate-check --only valid` and `--only reload` (8 of 8 each) covered a saved state, the page opened again with
+  `continue=1`, and F8 three times.
+
+Not applicable to a copy:
+- The page's look for a JavaScript port at `classic/` (a 404 in the console when there is none; the page then shows no
+  link).
+- The checks that patch the development server's loose `worker.js` (`menu-check`'s Tower ending,
+  `savestate-check --only ends-early`), which a package bundles.
+
+More in `docs/functional-parity.md`, "Testing round".
+
 ## A later build
 
 ```bash
@@ -314,9 +420,14 @@ server's name or folder ever differ). It needs no `sudo`: the folder `redcat-rec
 server belongs to your account.
 
 - The new `app/<revision>/` is uploaded beside the one in use, and of `assets/` and `data/` only
-  files whose content changed are sent. Then `index.html`, `index.html.gz` and `build.json` go
+  files whose content changed are sent. A file with unchanged bytes also keeps its time on the server
+  (`--checksum` without `-t`), and so its ETag and Last-Modified. Then a browser's cached part of a movie stays
+  valid. Up to 2.0.2 `-a` gave every file the new build's time: rehearsal of 2026-12-21,
+  `docs/functional-parity.md` "Website upgrade from 2.0.2". Then `index.html`, `index.html.gz` and `build.json` go
   together: that is the switch. nginx sends the `.gz` copy without comparing it with the file, so
   those two must never be uploaded apart.
+- Rehearse a switch first on a staging copy of the live folder: `tools/rehearse-upgrade.sh` (a returning
+  player, an open tab, a new profile, changed validators; Chromium at the real address on a local nginx).
 - Nothing is deleted on the server. `tools/deploy-site.sh --prune` removes the revisions under
   `app/` that the live page no longer names; leave a day between an update and a prune, so pages
   that are still open keep finding their files.

@@ -18,7 +18,7 @@
 // --browser webkit is Playwright's Linux build of WebKit, not Safari: it needs
 // --features=+AllowWebGLInWorkers (on in Safari) and gets a retry around the render worker's
 // getContext, as tools/out/browsers-webkit/wk.mjs found necessary for that build.
-// Needs Playwright, taken from PLAYWRIGHT_DIR (default: the A2 Racer 4 project's node_modules).
+// Needs Playwright: this project's node_modules (npm ci), or PLAYWRIGHT_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

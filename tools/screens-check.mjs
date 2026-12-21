@@ -36,8 +36,8 @@
 //             footer can be read (contrast from its styles), the buttons of the settings' right
 //             column have their label on one line clear of the artwork's ends, and the list of
 //             Toetsen instellen ends under the wavy line of the page's header
-// Screenshots in tools/out/screens-check/. Needs Playwright, taken from PLAYWRIGHT_DIR (default:
-// the A2 Racer 4 project's node_modules).
+// Screenshots in tools/out/screens-check/. Needs Playwright: this project's node_modules
+// (npm ci), or PLAYWRIGHT_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

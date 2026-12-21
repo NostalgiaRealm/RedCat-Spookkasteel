@@ -13,7 +13,7 @@ export const PORT_HELP = {
       'Deze versie speelt het originele spel in je browser. De toetsen van het spel zelf zijn die van het origineel; daar is het volgende bij gekomen.',
       'Toetsenbord en muis. Pijltjestoetsen of W, A, S, D: lopen en draaien. Muis: rondkijken (klik eerst in het beeld om de muis te vangen; Esc laat hem weer los). Spatie: springen. Ctrl of de linkermuisknop: schieten. Shift: rustig lopen. V: wisselen tussen de originele camera en eerste persoon. 1, 2 en 3: de originele camera dichtbij, verder weg of hoog.',
       'E: houd de toets twee seconden vast tijdens een scène om die over te slaan. Rechtsonder in beeld staat dan Overslaan met een cirkel die volloopt. Loslaten begint opnieuw.',
-      'Esc: het menu van het spel. P: pauze. Tab: de scores. F5: nu opslaan. F9: je opgeslagen plek laden. F10 of het tandwiel rechts in beeld: de instellingen van deze versie, ook tijdens het spelen.',
+      'Esc: het menu van het spel. P: pauze. Tab: de scores. F5: nu opslaan. F8: je opgeslagen plek laden. F10 of het tandwiel rechts in beeld: de instellingen van deze versie, ook tijdens het spelen. F9: het tandwiel verbergen of weer tonen (op een aanraakscherm: houd de rechterbovenhoek een seconde vast).',
       'Andere toetsen kiezen kan onder Instellingen → Meer instellingen → Toetsen, en tijdens het spelen in het menu van het spel onder Spelbesturing. Zie ook: Controller, Aanraakscherm.',
       'Na een wereld toont het spel het overzicht met je score. Druk op Schieten, of klik of tik in het beeld, om verder te gaan. Zie ook: Opslaan en verder spelen.',
     ] },
@@ -34,7 +34,7 @@ export const PORT_HELP = {
     ] },
     { id: 'port_saving', nativeId: 9004, title: 'Opslaan en verder spelen', links: [{ paragraph: 4, label: 'Op avontuur', target: 'port_controls' }], paragraphs: [
       'Het spel bewaart je plek in een wereld vanzelf: elke minuut (op een telefoon of tablet elke drie minuten), als je naar de volgende wereld gaat en als je de pagina verlaat. Met F5 sla je meteen op. Zolang RedCat geen gezondheid heeft wordt er niet opgeslagen.',
-      'Kies in het Hoofdmenu Avontuur om verder te spelen waar je was. F9, of Opgeslagen plek laden in de instellingen tijdens het spelen, zet je terug op je opgeslagen plek.',
+      'Kies in het Hoofdmenu Avontuur om verder te spelen waar je was. F8, of Opgeslagen plek laden in de instellingen tijdens het spelen, zet je terug op je opgeslagen plek.',
       'Zit je vast? Onder Startinfo → Meer opties kun je terug naar ongeveer 2, 5 of 10 minuten speeltijd geleden (Herstelpunten, aan te zetten onder Meer instellingen), of de wereld opnieuw beginnen.',
       'Elke speler heeft één opgeslagen plek voor zijn avontuur. Een Snelspel kost die plek niet. In de Spelerlijst kun je een speler exporteren naar een bestand en weer importeren, ook op een ander apparaat.',
       'Een opgeslagen plek hoort bij deze versie van het spel. Na een vernieuwing van de site kan het zijn dat je de wereld opnieuw begint; je voortgang in het avontuur blijft. Zie ook: Op avontuur.',

@@ -31,7 +31,7 @@ export const keyName = (name) => LOWER.get(String(name).trim().toLowerCase()) ||
 const MOUSE = new Set(['LeftMouse', 'RightMouse', 'MiddleMouse']);
 
 // KeyboardEvent.code -> the game's key name, for the keys a player may choose in the form. Not offered: the
-// function keys (the game's debug keys, and F5, F9, F10 of this port), Escape, and keys the game has no name for.
+// function keys (the game's debug keys, and F5, F8, F9, F10 of this port), Escape, and keys the game has no name for.
 const CODE_NAMES = {
   ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Space: 'Space', Enter: 'Enter', NumpadEnter: 'Enter', Tab: 'Tab', Backspace: 'Backspace',
   ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Control', ControlRight: 'Control', AltLeft: 'Alt', AltRight: 'Alt',

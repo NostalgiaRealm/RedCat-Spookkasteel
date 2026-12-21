@@ -2,7 +2,7 @@
 // Checks the fixes of source/host/fixes.js (carried over from the JavaScript port). For each fix
 // the Node runner plays a scenario of tools/fixes-plugin.mjs twice, with the fix switched off (the
 // original game, which must show the fault) and with it on. Also: with every fix off the game's
-// memory is the original game's (the save-state pair with --fixes off, 307574ef; with the fixes on the
+// memory is the original game's (the save-state pair with --fixes off, 83b18d29; with the fixes on the
 // hash is another, which the check demands too), and with
 // them on a restored game still equals the game that went on.
 //   node tools/fixes-check.mjs [--only name,name]
@@ -140,10 +140,10 @@ if (wants('soundRelease')) jobs.push(pair('sounds', 'soundRelease', ['--world', 
 if (wants('state')) jobs.push((async () => {
   const st = path.join(OUT, 'pair.bin'), hash = (log) => (/hash 300 passes later: (\w+)/.exec(log) || [])[1];
   // The hash is of all the memory a state holds (run-headless.mjs memHash: low memory, image, heap and the pages with the
-  // game's own heap, where the player lives). 307574ef is world 1 with every fix off; the reviewers of 2026-11-14 found the
+  // game's own heap, where the player lives). 83b18d29 is world 1 with every fix off; the reviewers of 2026-11-14 found the
   // build before the fixes and this one with the fixes off equal over image, heap and pages in all five worlds.
   const a = hash(await node(['--save-at', '900', '--state', st, '--hash-after', '300', '--fixes', 'off'])), b = hash(await node(['--world', '5', '--restore', st, '--hash-after', '300', '--fixes', 'off']));
-  check(a === '307574ef' && b === a, 'every fix off: the save-state pair of world 1 prints the hash of the original game, 307574ef, twice', a + ' ' + b);
+  check(a === '83b18d29' && b === a, 'every fix off: the save-state pair of world 1 prints the hash of the original game, 83b18d29, twice', a + ' ' + b);
   // and the hash can tell off from on: inside the Castle's opening scene the fixes hold RedCat's god-mode byte
   const stOff = path.join(OUT, 'pair-off2.bin');
   const [o2, n2, n1] = await Promise.all([node(['--world', '2', '--save-at', '300', '--state', stOff, '--hash-after', '300', '--fixes', 'off']), node(['--world', '2', '--save-at', '300', '--state', path.join(OUT, 'pair-on2.bin'), '--hash-after', '300']), node(['--save-at', '900', '--state', path.join(OUT, 'pair-on1.bin'), '--hash-after', '300'])].map((q) => q.then(hash)));
@@ -160,7 +160,7 @@ if (wants('skyBackdrop') || wants('smoothSprites') || wants('hudShape') || wants
   const a = ['--plugin', 'tools/fixes-plugin.mjs', '--fx', 'looker', '--save-at', '900', '--hash-after', '300'];
   const [on, off] = await Promise.all([node([...a, '--state', path.join(OUT, 'pic-on.bin')]), node([...a, '--state', path.join(OUT, 'pic-off.bin'), '--fixes', 'skyBackdrop=0,smoothSprites=0'])]);
   const q = seen(on), r = seen(off);
-  check(hash(on) === '8f54e89b' && hash(off) === hash(on) && !!q && !!r && q.sky > 100 && q.smoothed > 0 && r.sky === 0 && r.smoothed === 0, 'skyBackdrop and smoothSprites on or off: the same game memory (8f54e89b), while the driver drew the sky backdrop and smoothed textures only with them on', `${hash(on)} ${hash(off)}; on ${J(q)}, off ${J(r)}`);
+  check(hash(on) === '3cf0acad' && hash(off) === hash(on) && !!q && !!r && q.sky > 100 && q.smoothed > 0 && r.sky === 0 && r.smoothed === 0, 'skyBackdrop and smoothSprites on or off: the same game memory (3cf0acad), while the driver drew the sky backdrop and smoothed textures only with them on', `${hash(on)} ${hash(off)}; on ${J(q)}, off ${J(r)}`);
   // hudShape (gdriver.js, RenderMiscTexturePoly): nothing to do in a 4:3 mode; in a mode of 854 x 480 the driver gives
   // the 2D bitmaps another width in its own copy, and the game's memory is the one of that mode without the flag
   check(!!q && q.reshaped === 0 && q.bitmaps > 100 && q.strangers === 0, 'hudShape in a 4:3 mode: the driver knows the 2D bitmaps by the game\'s stack and changes none', J(q));

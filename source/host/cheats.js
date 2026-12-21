@@ -10,9 +10,12 @@
 //              bit 0 is the player's switch, bit 1 the host's protection (fixes.js)
 //   menu       the original's hidden cheat page in the in-game menu (next level, level select,
 //              fly, immortal): game+0xAC, which the original sets with DebugSecretCommands (3.4)
+//   next       the next world, as the end of a world does: the game's command string game+0x68 set to
+//              "nextsave" (basic_string::assign 0x004040F0, text 0x00694A68; docs/research/startup-and-loop.md 8).
+//              Not in the page's menu: for the checks (tools/rate-limit-check.mjs), like the original's "next level"
 // Requests are applied between two passes of the main loop, never while game code runs. All of
 // the state lives in game memory, so it is part of a save state.
-export const CHEAT = { SUPPLIES: 1, FLIGHT: 2, GOD: 3, MENU: 4 };
+export const CHEAT = { SUPPLIES: 1, FLIGHT: 2, GOD: 3, MENU: 4, NEXT: 5 };
 const APP = 0x006B915C, ENGINE = 0x006C8DE0, PROPS_VTABLE = 0x0064C5FC, GS_GAME = 3;
 const F = { addPotion: 0x00439E60, addMirror: 0x00439EA0, addScore: 0x00439D20 };
 
@@ -62,6 +65,7 @@ export function installCheats(m, host) {
         if (c.exit !== 'blocked') u8[k.engine + 0x48] = value ? 0 : 1;
       }
       else if (id === CHEAT.MENU) u8[k.game + 0xAC] = value ? 1 : 0;
+      else if (id === CHEAT.NEXT) { if (!k.props || k.state !== GS_GAME) continue; m.call(0x4040F0, [0x694A68, 8], k.game + 0x68); }
       else if (id === CHEAT.GOD) { if (!k.props) continue; u8[k.props + 0x14] = (u8[k.props + 0x14] & 2) | (value ? 1 : 0); }
       else if (id === CHEAT.SUPPLIES) {
         if (!k.props || k.state !== GS_GAME) continue;          // wait until a world is being played

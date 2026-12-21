@@ -15,6 +15,7 @@ import { createRecorder } from '../render/remote.js';
 import { createTextRasteriser } from './text.js';
 
 import { CTRL, RING, REC, EV, SET } from './shared.js';
+import { shareGate, onServerBusy, fetchOk, fetchBytes, fetchSyncBytes, passing, DownloadFailed } from './fetch-gate.js';
 let ctrl, ring;
 let t0 = 0, pausedTotal = 0;
 const post = (msg, transfer) => self.postMessage(msg, transfer || []);
@@ -41,68 +42,58 @@ const ownLoop = (m, L) => {
   return 0;
 };
 
-/** While the page is hidden or paused the game thread stops here and its clock does not run. */
+/**
+ * While the page is hidden or paused the game thread stops here and its clock does not run. A WebGL context that is
+ * lost and given back meanwhile (CTRL.RESTORED, render-worker.js) has an empty canvas that only a frame of the game can
+ * fill: then one pass is let through, with the keys let go (the page did that when it paused), and the game waits again
+ * at the end of it. (Until 2026-12-21 the canvas stayed black until the game went on.)
+ */
 const checkPause = () => {
   if (!Atomics.load(ctrl, CTRL.PAUSED)) return;
-  const t = performance.now();
-  while (Atomics.load(ctrl, CTRL.PAUSED)) Atomics.wait(ctrl, CTRL.PAUSED, 1, 500);
+  const t = performance.now(), restored = Atomics.load(ctrl, CTRL.RESTORED);
+  while (Atomics.load(ctrl, CTRL.PAUSED) && Atomics.load(ctrl, CTRL.RESTORED) === restored) Atomics.wait(ctrl, CTRL.PAUSED, 1, 500);
   pausedTotal += performance.now() - t;
+  return Atomics.load(ctrl, CTRL.PAUSED) !== 0;          // still paused: the context came back (the caller starts the renderer anew first)
 };
 
 /** Lets the game thread sleep (it may: it is not the page). Nobody ever wakes this cell: the wait always ends by its time. */
 const sleepCell = new Int32Array(new SharedArrayBuffer(4));
 const sleep = (ms) => { Atomics.wait(sleepCell, 0, 0, ms); };
-/** A server that is busy or restarting refuses for a moment: such an answer is worth asking again. */
-const passing = (status) => status === 0 || status === 408 || status === 429 || status >= 500;
-
 /**
- * A whole file, fetched while the game thread waits (a file the game asks for that was not loaded
- * at the start). The game cannot go on without it, so a refused or failed request is tried again
- * a few times (after 0.25, 0.5, 1 and 2 s) before the game is given up.
+ * A whole file, fetched while the game thread waits (a file the game asks for that is not here).
+ * The game cannot go on without it. The gate (fetch-gate.js) waits for a server that refuses for a
+ * moment; when it has given up, the player is asked (the page's "Opnieuw proberen", CTRL.RETRY) and
+ * the file is asked for again: the game stands still meanwhile and loses nothing. Time spent waiting
+ * does not count as game time. A file that is not on the server at all (404) ends the game.
  */
-function fetchSync(url) {
-  for (let attempt = 0; ; attempt++) {
-    const x = new XMLHttpRequest();
-    x.open('GET', url, false);
-    x.responseType = 'arraybuffer';
-    let status = 0;
-    try { x.send(); status = x.status; } catch (e) { status = 0; }       // no answer at all
-    if (status === 200) return new Uint8Array(x.response);
-    if (!passing(status) || attempt >= 4) throw new Error(`fetch ${url}: ${status ? 'HTTP ' + status : 'no answer'}`);
-    sleep(250 << attempt);
-  }
-}
-
-/**
- * The files a world reads when it starts (game/preload.json, tools/build-preload.mjs), fetched
- * several at a time before the game thread starts. The game would otherwise ask for each of them
- * in turn and wait for it: more than five hundred requests one after the other. A request the
- * server refuses for a moment is tried again twice; a file that still cannot be fetched here, or
- * is not the size the list was made for, is left to its first use.
- */
-async function preload(names, urlOf, sizeOf, progress) {
-  const got = new Map();
-  let next = 0, done = 0;
-  const total = names.reduce((sum, name) => sum + sizeOf(name), 0);
-  const one = async () => {
-    while (next < names.length) {
-      const name = names[next++];
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const r = await fetch(urlOf(name));
-          if (r.ok) { const bytes = new Uint8Array(await r.arrayBuffer()); if (bytes.length === sizeOf(name)) got.set(name, bytes); break; }
-          if (!passing(r.status)) break;                                   // not there: left to its first use, which reports it
-        } catch (e) { /* no answer: once more */ }
-        await new Promise((done) => setTimeout(done, 300 << attempt));
-      }
-      done += sizeOf(name);
-      progress(done, total);
+function fetchSync(url, size, optional = false) {
+  const t = performance.now();
+  try {
+    for (;;) {
+      const got = fetchSyncBytes(url, { size, sleep });
+      if (got.data) return got.data;
+      if (!passing(got.status)) { if (optional) return null; throw new DownloadFailed(url, got.status); }
+      Atomics.store(ctrl, CTRL.RETRY, 0);
+      post({ t: 'stalled', file: new DownloadFailed(url, got.status).message });
+      while (Atomics.load(ctrl, CTRL.RETRY) === 0) Atomics.wait(ctrl, CTRL.RETRY, 0, 1000);
     }
-  };
-  await Promise.all(Array.from({ length: PRELOAD_PARALLEL }, one));
-  return got;
+  } finally { pausedTotal += performance.now() - t; }
 }
-const PRELOAD_PARALLEL = 16;
+
+/**
+ * The packs a world reads at its start (tools/packs.mjs: what every world reads, and what this
+ * one reads besides), fetched together before the game thread starts: two requests where the game
+ * would ask for more than five hundred files one after the other. A pack that cannot be had now
+ * is left to the first use of one of its files, which fetches it then (or asks the player).
+ */
+async function preload(packs, progress) {
+  const total = packs.reduce((sum, p) => sum + p.size, 0);
+  let done = 0;
+  const got = await Promise.all(packs.map((p) => fetchBytes(p.href, { size: p.size, progress: (n) => { done += n; progress(done, total); } }).catch((e) => { if (e.status === 404) p.missing = true; log(`${p.name}: ${e.message}; later`); return null; })));
+  return packs.map((p, k) => [p, got[k]]).filter(([, bytes]) => bytes);
+}
+/** The files of a pack, each copied out (a file kept longer must not hold on to the whole pack). */
+const unpack = (pack, bytes) => pack.files.map(([name, at, size]) => [name, bytes.slice(at, at + size)]);
 
 async function start(init) {
   ctrl = new Int32Array(init.ctrl);
@@ -110,44 +101,78 @@ async function start(init) {
   // base: the page's folder, with the original game files under data/. game: the folder of the
   // recompiled module and its lists, next to the scripts (it changes with them, see docs/hosting.md).
   const base = init.baseUrl, gameBase = init.gameUrl || base + 'game/';
+  shareGate(init.gate);
+  onServerBusy((ms) => post({ t: 'busy', ms }));
   post({ t: 'status', s: 'Het spel laden…' });
-  const [wasmResp, meta, codeMap, manifest, lists] = await Promise.all([
-    fetch(gameBase + 'spook.wasm'),
-    fetch(gameBase + 'spook.meta.json').then((r) => r.json()),
-    fetch(gameBase + 'spook.codemap.bin').then((r) => r.arrayBuffer()),
-    fetch(gameBase + 'files.json').then((r) => r.json()),
-    fetch(gameBase + 'preload.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),      // none: every file on first use
+  const json = (name) => fetchOk(gameBase + name).then((r) => r.json());
+  const optional = (name) => fetchOk(gameBase + name).then((r) => r.json(), () => null);       // none: every file by itself, on its first use
+  const [wasmBytes, meta, codeMap, manifest, lists, packList] = await Promise.all([
+    fetchBytes(gameBase + 'spook.wasm'), json('spook.meta.json'), fetchBytes(gameBase + 'spook.codemap.bin'), json('files.json'), optional('preload.json'), optional('packs.json'),
   ]);
-  if (!wasmResp.ok) throw new Error('spook.wasm: HTTP ' + wasmResp.status);
-  const compiling = WebAssembly.compile(await wasmResp.arrayBuffer());
+  const compiling = WebAssembly.compile(wasmBytes);
 
-  // The installed game folder. What the chosen world reads at its start is fetched now, together;
-  // every other original file is fetched whole on its first use.
+  // The installed game folder. What the chosen world reads at its start is fetched now, in packs;
+  // every other original file on its first use: by its pack (from the browser's cache when that
+  // pack was fetched before), or by itself when it is in no pack of the world being played.
   const stats = { fetches: 0, bytes: 0, held: 0 };          // held: bytes of original files in this thread's memory now
-  const sizes = new Map(manifest.files);
   const urlOf = (rel) => base + manifest.base + rel.split('/').map(encodeURIComponent).join('/');
-  const world = lists && lists.worlds ? lists.worlds[String((init.launch && init.launch.world) || 1)] : null;
-  const wanted = world ? [...(lists.common || []), ...(world.start || [])].filter((name) => sizes.has(name)) : [];
+  const launchWorld = String((init.launch && init.launch.world) || 1);
+  const packs = packList && packList.packs ? Object.entries(packList.packs).map(([name, p]) => ({ name, ...p, href: base + manifest.base + p.url, world: (/^w(\d+)/.exec(name) || [])[1] || null, later: name.endsWith('-later') })) : [];
+  const packsOf = new Map();
+  for (const p of packs) for (const [name] of p.files) { if (!packsOf.has(name)) packsOf.set(name, []); packsOf.get(name).push(p); }
+  // the world being played, by the level file the game read last (preload.json names each world's level)
+  let playing = launchWorld;
+  const worldOfLevel = new Map(lists && lists.worlds ? Object.entries(lists.worlds).map(([w, l]) => [String(l.level).toLowerCase(), w]) : []);
+  const startPacks = packs.filter((p) => p.name === 'common' || p.name === 'w' + launchWorld);
   let shown = -1;
-  const loaded = await preload(wanted, urlOf, (name) => sizes.get(name), (done, total) => {
+  const fetched = await preload(startPacks, (done, total) => {
     const percent = Math.floor(done * 100 / total);
     if (percent !== shown) { shown = percent; post({ t: 'status', s: `Het spel laden… ${percent}%` }); }
   });
-  for (const bytes of loaded.values()) { stats.fetches++; stats.bytes += bytes.length; }
+  const loaded = new Map();
+  for (const [pack, bytes] of fetched) { stats.fetches++; stats.bytes += bytes.length; for (const [name, data] of unpack(pack, bytes)) loaded.set(name, data); }
   const wasm = await compiling;
   post({ t: 'status', s: 'Starten…' });
   // The game copies what it reads into its own memory (sounds, textures, the level), so a file's
   // bytes are not kept here for the session (17 to 24 MB per world): a file the game has not read
   // from between two sweeps (sweep() below, every few seconds of play) is let go. Should the game
   // read it again, it is fetched again while the game waits, from the browser's cache when the
-  // server allows that; such a file is kept from then on, so the wait comes once.
+  // server allows that; a file fetched by itself is kept from then on, so the wait comes once.
   const held = new Set();
   let sweeps = 0;
+  const byName = new Map();
+  const take = (f, data) => { f.data = data; f.used = sweeps; held.add(f); stats.held += data.length; };
+  /** The pack to fetch for a file the game asks for: of the world being played, else the one all worlds read, else one world's start that the game must have gone to. null: the file by itself. */
+  const packFor = (rel) => {
+    const list = (packsOf.get(rel) || []).filter((p) => !p.missing);
+    if (!list.length) return null;
+    const mine = list.find((p) => p.world === playing && !p.later) || list.find((p) => p.world === playing) || list.find((p) => p.world === null);
+    if (mine) return mine;
+    const starts = list.filter((p) => !p.later);
+    if (starts.length && starts.every((p) => p.world === starts[0].world)) { playing = starts[0].world; return starts[0]; }
+    return null;
+  };
   const files = manifest.files.map(([rel, size]) => {
-    const f = { data: loaded.get(rel) || null, used: 0, dropped: false, keep: false };
-    if (f.data) { held.add(f); stats.held += f.data.length; }
+    const f = { data: null, used: 0, dropped: false, keep: false };
+    byName.set(rel, f);
+    if (loaded.has(rel)) take(f, loaded.get(rel));
+    if (rel.startsWith('Levels/')) { const w = worldOfLevel.get(rel.slice(7).replace(/\.[^.]*$/, '').toLowerCase()); if (w) f.world = w; }
     const read = (pos, n, dst, dstOff) => {
-      if (!f.data) { f.data = fetchSync(urlOf(rel)); stats.fetches++; stats.bytes += f.data.length; stats.held += f.data.length; f.keep = f.dropped; held.add(f); }
+      if (f.world) playing = f.world;
+      if (!f.data) {
+        const pack = packFor(rel);
+        const bytes = pack && fetchSync(pack.href, pack.size, true);
+        if (pack && !bytes) pack.missing = true;          // a server without the packs: every file by itself
+        if (bytes) {
+          stats.fetches++; stats.bytes += bytes.length;
+          // a later pack's sounds stay: they are read again and again; so does a file that was let go and is read
+          // again (as one fetched by itself), else each further read would fetch and unpack its whole pack once more
+          for (const [name, data] of unpack(pack, bytes)) { const g = byName.get(name); if (g && !g.data) { take(g, data); g.keep = pack.later || (g === f && f.dropped); } }
+        } else {
+          take(f, fetchSync(urlOf(rel), size)); stats.fetches++; stats.bytes += size;
+          f.keep = f.dropped;
+        }
+      }
       f.used = sweeps;
       dst.set(f.data.subarray(pos, pos + n), dstOff);
     };
@@ -157,9 +182,11 @@ async function start(init) {
     for (const f of held) if (f.used < sweeps && !f.keep) { stats.held -= f.data.length; f.data = null; f.dropped = true; held.delete(f); }
     sweeps++;
   };
-  // what this world may ask for later (voices, mostly): the page fetches these in the background,
-  // so that the game's own request is answered from the browser's cache
-  const later = world ? (world.later || []).filter((name) => sizes.has(name) && !loaded.has(name)).map(urlOf) : [];
+  // what this world may ask for later (voices, mostly): the page fetches it in the background, so
+  // that the game's own request is answered from the browser's cache
+  const laterPack = packs.find((p) => p.name === `w${launchWorld}-later`);
+  const world = lists && lists.worlds ? lists.worlds[launchWorld] : null;
+  const later = laterPack ? [laterPack.href] : world ? (world.later || []).filter((name) => byName.has(name) && !loaded.has(name)).map(urlOf) : [];
   loaded.clear();
   for (const [path, b64] of init.saved || []) {
     const bin = atob(b64);
@@ -269,7 +296,7 @@ async function start(init) {
       // wait for the display either (a hidden page gives no ticks). At most three frames: a loop
       // inside a pass (the game's own menu) has no such moment and must pause all the same.
       const saving = Atomics.load(ctrl, CTRL.PAUSED) !== 0 && Atomics.load(ctrl, CTRL.SAVE) !== saveSeen && ++deferred <= 3;
-      if (!saving) { deferred = 0; if (Atomics.load(ctrl, CTRL.PAUSED)) dropCopy(); checkPause(); }          // (a game that waits holds no memory for a state it cannot take now)
+      if (!saving) { deferred = 0; if (Atomics.load(ctrl, CTRL.PAUSED)) dropCopy(); if (checkPause()) render.pace(); }          // (a game that waits holds no memory for a state it cannot take now)
       const t3 = performance.now();
       // (a skip that was asked for is taken before the next pass: that pass does not wait for the display either)
       // (and a frame after which a state will be copied waits for the display after that copy, onPass below: owed)

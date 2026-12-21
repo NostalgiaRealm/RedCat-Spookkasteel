@@ -56,7 +56,7 @@ Use versioned URLs or equivalent and retain assets needed by old tabs. Preserve 
 
 ## Run and check
 
-From this checkout, use Node.js 24 and Python 3 with Capstone. `npm run recompile` names the workstation's analysis Python. On another host use that interpreter's equivalent to run `python3 -I tools/recomp/build.py --out public/game`. Start the local WebGL 2 build with:
+From this checkout, use Node.js 24 with `npm ci`, and Python 3 with Capstone. `npm run recompile` (`tools/recompile.mjs`) takes `RC_PYTHON`, this folder's `.venv` (`pip install -r tools/recomp/requirements.txt`) or the workstation's analysis Python. A fresh clone builds as `docs/building.md` describes. Start the local WebGL 2 build with:
 
 ```sh
 npm run recompile

@@ -327,7 +327,9 @@ export function installSnapshot(m, host) {
 
   // The machine: the low-memory cursor. Thunks and interfaces are created at install time in a
   // fixed order, so their addresses are the same in every run of the same build (seal() has them).
-  snap.add('machine', () => ({ lowBump: m.lowBump, nextThunk: m.nextThunk }), (s) => { m.lowBump = s.lowBump; }, {
-    check: (s) => (s.nextThunk !== m.nextThunk ? 'made by another build' : !isInt(s.lowBump) || s.lowBump < 0x00020000 || s.lowBump > 0x000F0000 ? 'low memory cursor' : null),
+  // freeObjects: places of released COM objects (machine.js releaseObject); a state of 2.0.2 and before has none.
+  snap.add('machine', () => ({ lowBump: m.lowBump, nextThunk: m.nextThunk, freeObjects: m.freeObjects.slice() }), (s) => { m.lowBump = s.lowBump; m.freeObjects = (s.freeObjects || []).slice(); }, {
+    check: (s) => (s.nextThunk !== m.nextThunk ? 'made by another build' : !isInt(s.lowBump) || s.lowBump < 0x00020000 || s.lowBump > 0x000F0000 ? 'low memory cursor'
+      : s.freeObjects !== undefined && (!Array.isArray(s.freeObjects) || s.freeObjects.some((p) => !isInt(p) || p < 0x00020000 || p + 16 > s.lowBump || (p & 15))) ? 'free COM objects' : null),
   });
 }

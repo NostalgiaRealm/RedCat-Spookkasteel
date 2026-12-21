@@ -4,7 +4,7 @@
 //   node tools/browser-check.mjs [--url http://127.0.0.1:4221/] [--browser chromium|firefox|webkit] [--world 1] [--size 1280x960] [--out tools/out/browser]
 //        [--steps "wait:15000;shot:a;key:ArrowUp,1500;shot:b"] [--gpu]
 // Steps: wait:ms, shot:name, key:Code,holdMs, touch:x,y,holdMs (with --mobile), eval:js, goto:query (same browser profile), state
-// Needs Playwright, taken from PLAYWRIGHT_DIR (default: the A2 Racer 4 project's node_modules).
+// Needs Playwright: this project's node_modules (npm ci), or PLAYWRIGHT_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

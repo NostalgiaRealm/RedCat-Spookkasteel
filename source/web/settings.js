@@ -7,12 +7,13 @@ import { phone } from './device.js';
 const KEY = 'rcspook-recomp.settings.v1';
 export const DEFAULTS = {
   resolution: 'auto',     // 'auto' (the window) or 'WIDTHxHEIGHT' of the picture that is drawn
-  renderScale: 100,       // percent of that resolution, 25..200
+  renderScale: 100,       // percent of that resolution, 25..500 in steps of 25 (0.25x to 5x)
   msaa: 4,                // 0, 2, 4 or 8 samples; a phone starts at 0 (see read())
   widescreen: true,       // false: always 4:3 as the original
   touch: 'auto',          // 'auto', 'on', 'off'
   fullscreen: true,       // as the original, which always ran full screen, and as the JavaScript port; entered at the first click, tap or key press (game.js)
   showFps: false,
+  showGear: true,         // the gear over a running game; F9 hides and shows it (menu.js)
   volume: 100,            // master volume of the port, 0..100
   mouseLook: true,
   unlockAll: false,       // cheat: every world selectable in quick play
@@ -51,7 +52,9 @@ importLegacySettings(KEY, DEFAULTS);
 // is kept with the next setting that is written, and comes along from the JavaScript port's own
 // settings, legacy.js): a number of samples chosen afterwards, 4 too, stays.
 const phoneStart = () => { if (!phone || values.phoneMsaaChecked) return; if (values.msaa === 4) values.msaa = 0; values.phoneMsaaChecked = true; };
-const read = () => { values = { ...DEFAULTS }; try { Object.assign(values, JSON.parse(store.get(KEY) || '{}')); } catch (e) { /* keep defaults */ } phoneStart(); };
+/** A render scale in steps of 25 percent between 0.25x and 5x (an older version stored steps of 5 up to 200). */
+export const scaleStep = (v) => Math.max(25, Math.min(500, Math.round((Number(v) || 100) / 25) * 25));
+const read = () => { values = { ...DEFAULTS }; try { Object.assign(values, JSON.parse(store.get(KEY) || '{}')); } catch (e) { /* keep defaults */ } values.renderScale = scaleStep(values.renderScale); phoneStart(); };
 read();
 store.onReplace(KEY, () => { const before = values; read(); for (const k of Object.keys(DEFAULTS)) if (before[k] !== values[k]) for (const fn of listeners) fn(k, values[k]); });
 

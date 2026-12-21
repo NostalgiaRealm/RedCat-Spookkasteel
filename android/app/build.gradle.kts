@@ -25,12 +25,13 @@ val signingProperties = Properties().apply {
 val signingFields = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
 val hasReleaseSigning = signingFields.all { !signingProperties.getProperty(it).isNullOrBlank() }
 val gameAssets = layout.buildDirectory.dir("generated/gameAssets")
-// dist/site without the .gz copies (a web server's business; inside an APK they would be 44 MB of duplicates).
+// dist/site without the .gz copies (a web server's business; inside an APK they would be 44 MB of duplicates)
+// and without the packs (tools/packs.mjs: fewer requests to a web server; inside the app every file is at hand).
 val prepareGameAssets by tasks.registering(Sync::class) {
     description = "Copies the packaged site (dist/site) into the app's assets."
     group = "build setup"
     doFirst { check(site.resolve("build.json").isFile) { "dist/site is missing: run `npm run package` in ${gameRoot} first." } }
-    from(site) { exclude("**/*.gz") }
+    from(site) { exclude("**/*.gz", "data/packs/**", "app/*/game/packs.json", "assets/menu/*.pack", "app/*/game/art.json") }
     into(gameAssets.map { it.dir("www") })
 }
 
@@ -45,8 +46,8 @@ android {
         applicationId = "com.nostalgiarealm.redcatspookkasteel"
         minSdk = 29
         targetSdk = 36
-        versionCode = 22
-        versionName = "2.0.2"
+        versionCode = 23
+        versionName = "2.0.3"
         ndk { abiFilters += geckoAbi }
     }
 

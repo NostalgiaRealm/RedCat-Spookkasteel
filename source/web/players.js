@@ -4,6 +4,7 @@
 // characters, as in the original player list.
 import { gameFiles, GAME_DIR } from './files.js';
 import { latin1Decode } from '../host/ini.js';
+import { fetchBytes } from './fetch-gate.js';
 import { store } from './persist.js';
 import { settings } from './settings.js';
 import { startBindings, bindingEntries } from './keybinds.js';
@@ -21,19 +22,8 @@ export const players = {
   /** Loads PlayerDef.ini from the original files. Call once before create(). */
   async init(baseUrl) {
     if (template !== null) return;
-    // The page cannot make a player without it, so an answer that fails for a moment (a busy or
-    // restarting server) is asked for again: three more times, after 0.3, 0.6 and 1.2 s.
-    for (let attempt = 0; ; attempt++) {
-      let status = 0;
-      try {
-        const r = await fetch(baseUrl + 'data/Settings/PlayerDef.ini');
-        if (r.ok) { template = latin1Decode(new Uint8Array(await r.arrayBuffer())); return; }
-        status = r.status;
-      } catch (e) { status = 0; }
-      const passing = status === 0 || status === 408 || status === 429 || status >= 500;
-      if (!passing || attempt >= 3) throw new Error('PlayerDef.ini: ' + (status ? 'HTTP ' + status : 'geen antwoord'));
-      await new Promise((done) => setTimeout(done, 300 << attempt));
-    }
+    // The page cannot make a player without it: through the download gate (fetch-gate.js), which waits for a busy server.
+    template = latin1Decode(await fetchBytes(baseUrl + 'data/Settings/PlayerDef.ini'));
   },
   exists: (n) => gameFiles.has(file(n)),
   /** One player's data, read from its INI file, or null. world and completed come from the game's own progress keys. */

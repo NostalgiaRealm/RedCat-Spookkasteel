@@ -9,6 +9,7 @@
 // curve to a DirectSound volume. A clip gets its level when it starts; the music follows the
 // value at once. Nothing else changes loudness there: no fade, no ducking. The port's own master
 // volume (0..1) is one more factor on both.
+import { fetchOk } from '../web/fetch-gate.js';
 export const LEVEL_MENU_VOICES = Array.from({ length: 5 }, (_, i) => [`rcmn${33 + i}.wav`, `rcmn${38 + i}.wav`]);
 export const DEFAULT_VOLUME = 80;       // TSettings.Create 0x56AB14 and Settings\static.ini [DEFAULTSETTINGS]
 
@@ -53,8 +54,8 @@ export class MenuAudio {
     if (this.ctx.state === 'suspended' && !this.paused) this.ctx.resume().catch(() => {});
     if (this.source) return;
     if (!this.loading) {
-      this.loading = fetch(this.url('assets/audio/menumuz.wav'))
-        .then((r) => { if (!r.ok) throw new Error('menumuz.wav: HTTP ' + r.status); return r.arrayBuffer(); })
+      this.loading = fetchOk(this.url('assets/audio/menumuz.wav'))
+        .then((r) => r.arrayBuffer())
         .then((bytes) => this.ctx.decodeAudioData(bytes))
         .then((buffer) => { this.buffer = buffer; })
         .catch((e) => { console.warn('[menu] muziek niet geladen:', e.message); this.loading = null; });

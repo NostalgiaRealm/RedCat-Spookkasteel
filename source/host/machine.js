@@ -51,6 +51,7 @@ export class Machine {
     this.bound = new Set();
     this.traceApi = null;
     this.objects = new Map();    // COM object address -> JS state
+    this.freeObjects = [];       // the 16 bytes of COM objects that were released, taken again by newObject (in a save state: snapshot.js 'machine')
     this.vtables = new Map();
   }
 
@@ -219,13 +220,22 @@ export class Machine {
 
   /** Creates a COM object: returns its address. self is the JS state object. */
   newObject(iface, self) {
-    const p = this.lowAlloc(16);
+    // The place of a released object is taken again: a world change frees and makes hundreds of sound buffers (fixes.js
+    // soundRelease), and the low area holds some 20,000 of them, a long session's worth (until 2.0.2 never reused).
+    const p = this.freeObjects.length ? this.freeObjects.pop() : this.lowAlloc(16);
     this.u32[p >> 2] = this.vtables.get(iface);
     self.addr = p;
     self.refs = 1;
     self.iface = iface;
     this.objects.set(p, self);
     return p;
+  }
+
+  /** A COM object whose last reference went: its place is free for the next newObject. */
+  releaseObject(p) {
+    if (!this.objects.delete(p)) return;
+    this.u32.fill(0, p >> 2, (p >> 2) + 4);
+    this.freeObjects.push(p);
   }
 
   // --- calling game code ------------------------------------------------------

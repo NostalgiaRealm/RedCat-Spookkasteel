@@ -87,7 +87,7 @@ export function installDsound(m, host) {
       if (sink() && !self.primary) sink().free(self.id);
       if (self.ptr && !self.shared) heap.release(self.ptr);
       ds.buffers.delete(self);
-      m.objects.delete(self.addr);
+      m.releaseObject(self.addr);
       return 0;
     }],
     [3, 'GetCaps', 1, (self, p) => { u32[(p + 4) >> 2] = self.flags; u32[(p + 8) >> 2] = self.size; u32[(p + 12) >> 2] = 0; u32[(p + 16) >> 2] = 0; return S_OK; }],

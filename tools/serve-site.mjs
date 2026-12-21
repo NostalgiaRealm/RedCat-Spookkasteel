@@ -9,6 +9,8 @@
 //        [--latency 0]           wait this many ms before every answer (a network's round trip)
 //        [--classic folder]      the JavaScript port's folder, served at <prefix>classic/ (its web files only)
 //        [--without preload.json] answer 404 for paths ending in this (to compare loading with and without the lists)
+//        [--limit 40/10] a host with a request limit: past 40 requests in 10 s every answer is 429 (tools/rate-limit-check.mjs)
+//        [--limit-status 503] [--retry-after 3]   that answer's status, and a Retry-After header with it
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,8 +27,19 @@ const cachePolicy = (rel) => (/^(app|data)\//.test(rel) ? 'public, max-age=31536
  * Starts the server. Returns { url, port, log, close() }; log is every request as
  * { method, path (below the prefix), status, encoding, range }.
  */
-export function serveSite({ root = path.join(ROOT, 'dist/site'), port = 4195, prefix = '/redcatspookkasteel/', latency = 0, classic = null, without = null, isolation = true, refuseOnce = null } = {}) {
+export function serveSite({ root = path.join(ROOT, 'dist/site'), port = 4195, prefix = '/redcatspookkasteel/', latency = 0, classic = null, without = null, isolation = true, refuseOnce = null, limit = null } = {}) {
   const log = [];
+  // limit: { max, windowMs, status (429), retryAfter (seconds or null), all (refuse everything while true) }, changeable while serving (returned as .limit).
+  // A fixed window: the requests of each windowMs are counted, the refused ones too (as hosts do).
+  const lim = limit ? { status: 429, retryAfter: null, all: false, ...limit } : null;
+  let windowAt = 0, inWindow = 0;
+  const overLimit = () => {
+    if (!lim) return false;
+    if (lim.all) return true;
+    const now = Date.now();
+    if (now - windowAt >= lim.windowMs) { windowAt = now; inWindow = 0; }
+    return ++inWindow > lim.max;
+  };
   const refused = new Set();          // refuseOnce (a RegExp on the path below the prefix): such a path gets 503 the first time it is asked for
   const server = http.createServer((req, res) => {
     const answer = () => {
@@ -44,6 +57,7 @@ export function serveSite({ root = path.join(ROOT, 'dist/site'), port = 4195, pr
       const base = old ? { 'Cache-Control': 'no-cache' } : { ...(isolation ? ISOLATION : {}) };
       const miss = () => plain(404, base);
       if (refuseOnce && refuseOnce.test(rel) && !refused.has(rel)) { refused.add(rel); plain(503, base); return; }
+      if (overLimit()) { plain(lim.status, { ...base, ...(lim.retryAfter !== null ? { 'Retry-After': String(lim.retryAfter) } : {}) }); return; }
       let file;
       if (old) {
         const inner = rel.slice('classic/'.length);
@@ -54,7 +68,7 @@ export function serveSite({ root = path.join(ROOT, 'dist/site'), port = 4195, pr
         file = path.join(root, rel);
         if (!file.startsWith(root + path.sep)) { miss(); return; }
       }
-      if (without && rel.endsWith(without)) { miss(); return; }
+      if (without && [].concat(without).some((w) => rel.endsWith(w))) { miss(); return; }
       let st;
       try { st = fs.statSync(file); } catch (e) { miss(); return; }
       if (st.isDirectory()) { note(301); res.writeHead(301, { ...base, Location: prefix + rel + '/' }); res.end(); return; }
@@ -86,7 +100,7 @@ export function serveSite({ root = path.join(ROOT, 'dist/site'), port = 4195, pr
   });
   return new Promise((resolve, reject) => {
     server.on('error', reject);
-    server.listen(port, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}${prefix}`, port: server.address().port, log, close: () => new Promise((done) => { server.closeAllConnections(); server.close(done); }) }));
+    server.listen(port, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}${prefix}`, port: server.address().port, log, limit: lim, close: () => new Promise((done) => { server.closeAllConnections(); server.close(done); }) }));
   });
 }
 
@@ -94,6 +108,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const args = process.argv.slice(2);
   const opt = (n, d) => { const k = args.indexOf('--' + n); return k >= 0 ? args[k + 1] : d; };
   const classic = opt('classic', null);
-  const s = await serveSite({ root: path.resolve(opt('root', path.join(ROOT, 'dist/site'))), port: Number(opt('port', 4195)), prefix: opt('prefix', '/redcatspookkasteel/'), latency: Number(opt('latency', 0)), classic: classic ? path.resolve(classic) : null, without: opt('without', null) });
+  const s = await serveSite({ root: path.resolve(opt('root', path.join(ROOT, 'dist/site'))), port: Number(opt('port', 4195)), prefix: opt('prefix', '/redcatspookkasteel/'), latency: Number(opt('latency', 0)), classic: classic ? path.resolve(classic) : null, without: opt('without', null),
+    limit: opt('limit', null) ? { max: Number(opt('limit').split('/')[0]), windowMs: 1000 * Number(opt('limit').split('/')[1] || 10), status: Number(opt('limit-status', 429)), retryAfter: opt('retry-after', null) } : null });
   console.log(s.url);
 }

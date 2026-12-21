@@ -1,12 +1,13 @@
 {
   "name": "redcat-spookkasteel-recompiled",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "private": true,
   "type": "module",
   "description": "RedCat Spookkasteel in the browser: the original game module RcHcGame.dat recompiled from x86 to WebAssembly.",
   "main": "electron/main.cjs",
   "scripts": {
-    "recompile": "$HOME/.local/share/reverse-engineering/python-analysis/bin/python -I tools/recomp/build.py --out public/game",
+    "serve": "node tools/serve.mjs",
+    "recompile": "node tools/recompile.mjs",
     "preload": "node tools/build-preload.mjs",
     "package": "node tools/package.mjs",
     "package:check": "node tools/package-check.mjs",
@@ -14,8 +15,20 @@
     "headless": "node tools/run-headless.mjs",
     "build:desktop": "node tools/package-desktop.mjs",
     "desktop:check": "node tools/desktop-check.mjs",
+    "desktop:check:wine": "node tools/wine-check.mjs",
+    "play:forest": "node tools/run-headless.mjs --fresh --world 1 --difficulty 1 --seconds 2400 --out tools/out/forest/full --plugin tools/forest-plugin.mjs --forest-out tools/out/forest/full/route.json --forest-save tools/out/forest/world2.bin",
     "build:android": "node tools/build-android.mjs",
     "build:android:debug": "node tools/build-android.mjs --debug",
-    "android:check": "node tools/android-check.mjs"
+    "android:check": "node tools/android-check.mjs",
+    "browsers:install": "playwright install chromium firefox webkit"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "devDependencies": {
+    "electron": "44.3.0",
+    "electron-builder": "26.15.3",
+    "esbuild": "0.28.2",
+    "playwright": "1.58.2"
   }
 }

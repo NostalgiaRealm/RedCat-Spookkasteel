@@ -10,9 +10,41 @@ publishes, tags or commits anything.
 | The site for a web server | `npm run package` | `dist/site/` ([`hosting.md`](hosting.md)) |
 | The desktop packages | `npm run build:desktop` | `dist/desktop/*.zip`, `SHA256SUMS.txt` (below) |
 
-Needed: Node.js 24, and the JavaScript port checked out next to this folder (`../RCSPOOK_NEW`):
-the original game files, the menu's assets, the icons, and Electron with electron-builder are read
-from it. Nothing is ever written there.
+## From a fresh clone of a release tag
+
+Every input is in the repository: the original game files (`RC_ORIGINAL_DECOMPILED/originals/`,
+1,453 files, their SHA-256 in `RC_ORIGINAL_DECOMPILED/ARTIFACT_SHA256SUMS.txt`), the tables of the
+analysis the recompiler reads (`RC_ORIGINAL_DECOMPILED/decompiled/`), and the menu's artwork,
+voices, movies and icons (`assets/`). No CD, no other folder and no account is needed.
+
+Public tools: Node.js 22.12 or newer (24 is used here) with npm; Python 3.10 or newer with
+`venv` and pip (for the game module); for the Windows packages on Linux or macOS, Wine; for the
+Android app, a JDK 21 (Eclipse Temurin) and the Android SDK (below).
+
+```bash
+git clone --branch v2.0.3 https://github.com/NostalgiaRealm/RedCat-Spookkasteel.git
+cd RedCat-Spookkasteel
+npm ci
+python3 -m venv .venv && .venv/bin/pip install -r tools/recomp/requirements.txt
+npm run recompile
+npm run package
+npm run build:desktop
+```
+
+(On Windows: `.venv\Scripts\pip`.) `npm ci` installs the versions in `package-lock.json`:
+Electron 44.3.0, electron-builder 26.15.3, esbuild 0.28.2 and Playwright 1.58.2 (its browsers,
+for the checks only: `npm run browsers:install`). `npm run recompile` takes the Python of `.venv`
+(or `RC_PYTHON`; `tools/recompile.mjs`) and writes `public/game/spook.wasm` and its two tables;
+the build's identity is printed at the end and is the same as the release's when the inputs are.
+The site is then `dist/site/` (put it on any web server: [`hosting.md`](hosting.md)), the desktop
+packages `dist/desktop/*.zip`. Nothing is signed (below); a personal build needs no key.
+
+The GitLab mirror (`https://gitlab.com/Nostalgia_Realm/RedCat-Spookkasteel.git`) holds the same
+tags and builds the same way.
+
+In the maintainer's checkout, where this port is a folder beside the JavaScript port, the tools
+take the game files and the assets from `../RCSPOOK_NEW` when they are not in this folder
+(`tools/inputs.mjs`); nothing is ever written there.
 
 ## The site
 
@@ -64,10 +96,10 @@ port can carry the same six files.
 - **Some targets only**: `npm run build:desktop -- --only linux-x64,windows-x64`. `SHA256SUMS.txt`
   then lists every ZIP of that version that is in the folder. `--no-zip` stops after the unpacked
   folders, `--no-site` uses the site built the last time.
-- **Electron and electron-builder** are not installed in this project. They are loaded from
-  `../RCSPOOK_NEW/node_modules` (Electron 44.3.0, electron-builder 26.15.3 on 15 November 2026);
-  `REDCAT_DESKTOP_TOOLS` names another `node_modules` folder that has both. The Electron version
-  is the one installed there. Keep it the same as the JavaScript port's last release or newer:
+- **Electron and electron-builder** come from this project's `node_modules` (`npm ci`; Electron
+  44.3.0, electron-builder 26.15.3, pinned in `package.json` since 2.0.3); `REDCAT_DESKTOP_TOOLS`
+  names another `node_modules` folder that has both. Keep Electron the same as the JavaScript
+  port's last release or newer:
   the two applications share a profile folder, and Chromium does not open a profile written by a
   newer version of itself.
 - **Downloads.** The builder fetches the Electron of a target it has not built before from
@@ -143,6 +175,18 @@ movie, world 1 starting and still drawing after twenty seconds (with a screensho
 `tools/out/desktop/check/`), and Stoppen > Ja ending the program. It never opens the profile of an
 installed game.
 
+```bash
+npm run desktop:check:wine
+```
+
+`tools/wine-check.mjs` unpacks the Windows x64 ZIP, makes a new Wine prefix for it below
+`tools/out/wine-check/`, and starts the program twice (a first and a returning launch) on its own
+Xvfb display with Wine's sound drivers off. It passes when screenshots before any input show the
+first screen, still there after 40 seconds. It never uses `~/.wine` or another existing prefix: in
+a distrobox or toolbox container, where `wine` may be a wrapper that runs the host's Wine without
+the caller's environment, it runs Wine, Xvfb and `import` on the host with every variable passed
+explicitly, and refuses to launch when the new prefix was not made where it should be.
+
 The take-over, on a profile that the JavaScript port's own application wrote
 (`../RCSPOOK_NEW/dist/build-1.0.8/` here) and that is filled with a constructed storage dump:
 
@@ -156,3 +200,20 @@ node tools/desktop-check.mjs --profile tools/out/desktop/profile-old --legacy --
 
 Only the Linux x64 package can be run on the development machine. The other five are built by
 the same tool from the same files and are not run by anything here.
+
+## The Android app
+
+```bash
+npm run package
+JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=$HOME/Android/Sdk npm run build:android:debug
+```
+
+`tools/build-android.mjs` puts `dist/site` into `android/` (a GeckoView shell) and runs the Gradle
+wrapper (`android/gradlew`, which fetches Gradle 9.8.2 from services.gradle.org on its first run;
+GeckoView comes from Mozilla's Maven repository). Public tools: a JDK 17 or newer (Eclipse
+Temurin 21 is used), the Android SDK with platform 37 and build tools 36.1.0 (`sdkmanager
+"platforms;android-37" "build-tools;36.1.0"`). The result is
+`dist/android/<version>/RedCat-Spookkasteel-<version>-android-debug.apk`, signed with the SDK's
+debug key and with an application id of its own, so it installs beside the released app. A
+release build (`npm run build:android`) needs the maintainer's upload key
+(`REDCAT_ANDROID_SIGNING_PROPERTIES`) and is not needed for a personal copy.

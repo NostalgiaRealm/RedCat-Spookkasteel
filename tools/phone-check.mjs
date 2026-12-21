@@ -17,7 +17,7 @@
 //    (Safari on an iPhone) with the full-screen setting on: the game starts.
 // 5. Original files: held at the start, let go, read again with the same bytes (one fetch), kept
 //    after that. Sound: duplicates share their original's samples, nothing is kept both raw and decoded.
-// Needs Playwright, taken from PLAYWRIGHT_DIR (default: the A2 Racer 4 project's node_modules).
+// Needs Playwright: this project's node_modules (npm ci), or PLAYWRIGHT_DIR.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, engine, isChromium, notRun, notRunSummary, DEV_URL } from './browsers.mjs';

@@ -24,7 +24,7 @@
 // arrive) is asked about again and not played over.
 // Also (2026-11-14): no state of a RedCat without health or of a game that is ending, and the last
 // state of a living RedCat still there after "Nee" on the retry screen ('dead'); a state by itself
-// when the adventure goes to its next world, continued in that world ('world-change'); F9 and what
+// when the adventure goes to its next world, continued in that world ('world-change'); F8 and what
 // it must not count ('reload'); a Snelspel's state apart from the adventure's ('snelspel'); the
 // older saved places, their dialogs in the menu and over the game, and their budget ('recovery').
 import fs from 'node:fs';
@@ -677,21 +677,21 @@ if (BROWSER_CASES.some(wants)) {
   }
 
   if (wants('reload')) {
-    console.log('reload: F9 loads the saved place');
+    console.log('reload: F8 loads the saved place');
     const r = await open();
     await r.page.goto(url + '?autostart=1&world=1');
     await running(r.page);
-    await r.page.keyboard.press('F9');
+    await r.page.keyboard.press('F8');
     await r.page.waitForTimeout(700);
     const none = { status: await statusOf(r.page), restarts: await count(r.page, 'restart'), running: await r.page.evaluate(() => window.RecompGame.running) };
-    check(none.status === 'Er is nog geen opgeslagen plek om te laden.' && none.restarts === 0 && none.running, 'reload: F9 without a saved place says so and leaves the game as it is', JSON.stringify(none));
+    check(none.status === 'Er is nog geen opgeslagen plek om te laden.' && none.restarts === 0 && none.running, 'reload: F8 without a saved place says so and leaves the game as it is', JSON.stringify(none));
     await r.page.keyboard.press('F5');
     await waitCount(r.page, 'saved', 1);
     const at = await savedAtOf(r.page);
     const tries = [];
     let ok = true;
     for (let k = 1; k <= 3; k++) {
-      await r.page.keyboard.press('F9');
+      await r.page.keyboard.press('F8');
       ok = ok && await waitCount(r.page, 'restart', k, 20000) && await r.page.waitForFunction((n) => window.__ev.filter((e) => e.name === 'running').length >= n + 1 && /Opgeslagen spel geladen/.test(document.getElementById('status').textContent), k, { timeout: 120000 }).then(() => true, () => false);
       if (k === 1) await r.page.screenshot({ path: path.join(OUT, 'reload-f9.png') });
       await r.page.waitForTimeout(1200);          // well within the ten seconds in which a continued game has not shown to work yet
@@ -699,7 +699,7 @@ if (BROWSER_CASES.some(wants)) {
     }
     const s = await settle(r.page, 4);
     const reloads = await r.page.evaluate(() => window.__ev.filter((e) => e.name === 'restart').map((e) => !!(e.detail && e.detail.reload)));
-    check(ok && s.running && s.frames > 10 && !s.crash && !s.fatal && s.runs === 4 && reloads.length === 3 && reloads.every(Boolean), 'reload: F9 three times in a row: each time the saved place is loaded and the game runs', JSON.stringify({ ok, running: s.running, frames: s.frames, runs: s.runs, reloads, crash: s.crash }));
+    check(ok && s.running && s.frames > 10 && !s.crash && !s.fatal && s.runs === 4 && reloads.length === 3 && reloads.every(Boolean), 'reload: F8 three times in a row: each time the saved place is loaded and the game runs', JSON.stringify({ ok, running: s.running, frames: s.frames, runs: s.runs, reloads, crash: s.crash }));
     check(s.record && s.record.savedAt === at && s.dropped.length === 0 && s.notices.length === 0 && tries.every((q) => { const n = JSON.parse(q || '{}')[1]; return !n || n.n <= 1; }), 'reload: a deliberate reload is no failed try: the state is still there after three, nothing is said', JSON.stringify({ tries, dropped: s.dropped, notices: s.notices }));
     await r.page.waitForTimeout(10500);
     const after = await r.page.evaluate(() => localStorage.getItem('rcspook-recomp.resume-tries'));
@@ -711,7 +711,7 @@ if (BROWSER_CASES.some(wants)) {
     await r.page.goto(url + '?autostart=1&world=1&continue=1');
     await r.page.waitForFunction(() => /Opgeslagen spel geladen/.test((document.getElementById('status') || {}).textContent || ''), null, { timeout: 120000 }).catch(() => {});
     const second = await r.page.evaluate(async () => ({ tries: localStorage.getItem('rcspook-recomp.resume-tries'), info: await window.RecompGame.reloadInfo(), points: await window.RecompGame.recoveryInfo(1), record: !!(await window.__t.get('player1')) }));
-    await r.page.keyboard.press('F9');
+    await r.page.keyboard.press('F8');
     const again = await waitCount(r.page, 'restart', 1, 20000) && await r.page.waitForFunction(() => window.__ev.filter((e) => e.name === 'running').length >= 2 && /Opgeslagen spel geladen/.test(document.getElementById('status').textContent), null, { timeout: 120000 }).then(() => true, () => false);
     const s2 = await r.page.evaluate(async () => ({ record: ((await window.__t.get('player1')) || {}).savedAt, dropped: window.__ev.filter((e) => e.name === 'save-dropped').map((e) => e.detail), notices: window.__ev.filter((e) => e.name === 'notice').map((e) => e.detail.text), running: window.RecompGame.running }));
     check(/"n":2/.test(second.tries || '') && !!second.info && second.info.savedAt === at && second.record && again && s2.record === at && s2.dropped.length === 0 && s2.notices.length === 0 && s2.running, 'reload: F9 and the settings within ten seconds of a second try to continue: the saved place is loaded, not deleted', JSON.stringify({ second, again, s2 }));
@@ -735,9 +735,9 @@ if (BROWSER_CASES.some(wants)) {
     await waitCount(q.page, 'saved', 1);
     const a = await q.page.evaluate(async () => ({ keys: (await window.__t.keys()).sort(), adv: ((await window.__t.get('player1')) || {}).savedAt, quick: ((await window.__t.get('player1.quick')) || { launch: {} }).launch.adventure, info: await window.RecompGame.saveInfo(1), last: window.RecompGame.lastSave }));
     check(a.keys.includes('player1.quick') && a.quick === false && a.adv === adv && a.info && a.info.savedAt === adv && a.last.adventure === false, 'snelspel: its state goes to a key of its own; the adventure\'s saved place is untouched', JSON.stringify({ keys: a.keys, same: a.adv === adv }));
-    await q.page.keyboard.press('F9');
+    await q.page.keyboard.press('F8');
     const re = await waitCount(q.page, 'restart', 1, 20000) && await q.page.waitForFunction(() => window.__ev.filter((e) => e.name === 'running').length >= 2 && /Opgeslagen spel geladen/.test(document.getElementById('status').textContent), null, { timeout: 120000 }).then(() => true, () => false);
-    check(re, 'snelspel: F9 loads the Snelspel\'s own saved place');
+    check(re, 'snelspel: F8 loads the Snelspel\'s own saved place');
     await q.page.evaluate(() => window.RecompGame.stop());
     await waitCount(q.page, 'exit', 1);
     await q.page.waitForTimeout(800);
@@ -828,7 +828,7 @@ if (BROWSER_CASES.some(wants)) {
     const s3 = await settle(v.page, runs + 1);
     const closed = await v.page.evaluate(() => !document.querySelector('dialog[open]') && !window.RecompGame.paused);
     check(s3.running && s3.frames > 10 && !s3.crash && !s3.fatal && closed && /^Avontuur van ongeveer \d+ minu(ut|ten) geleden geladen\.$/.test(line2), 'recovery: chosen over the game: the dialogs close, the game starts from that place and says so', JSON.stringify({ running: s3.running, crash: s3.crash, closed, line: line2 }));
-    // "Opgeslagen plek laden" is F9 with a button
+    // "Opgeslagen plek laden" is F8 with a button
     await v.page.keyboard.press('F10');
     await v.page.waitForFunction(() => document.getElementById('settings').open && !document.getElementById('settings-load-save').disabled, null, { timeout: 10000 }).catch(() => {});
     const runs2 = await count(v.page, 'running');

@@ -143,6 +143,7 @@ export function createRenderer(canvas, options = {}) {
     if (target && target.w === canvas.width && target.h === canvas.height && target.samples === samples) return;
     dropTarget();
     if (samples < 2) return;
+    while (gl.getError() !== gl.NO_ERROR) { /* errors of earlier calls are not this target's */ }
     // The samples are resolved into a texture of the same format, which is then copied to the canvas:
     // a multisampled blit straight to the canvas needs identical formats, and the canvas' is not ours to choose.
     const t = { fbo: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer(), resolve: gl.createFramebuffer(), tex: gl.createTexture(), w: canvas.width, h: canvas.height, samples };
@@ -158,7 +159,8 @@ export function createRenderer(canvas, options = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, t.color);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.depth);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); target = t; dropTarget(); return; }
+    // not to be had (too large for this device's memory): drawn without anti-aliasing, which info() then says
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE || gl.getError() === gl.OUT_OF_MEMORY) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); target = t; dropTarget(); return; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     target = t;
   };
@@ -201,7 +203,11 @@ export function createRenderer(canvas, options = {}) {
       if (lost) return;
       const w = options.width || W, h = options.height || H, k = Math.min(1, limit / w, limit / h);
       const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
-      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw; canvas.height = ch;
+        // A browser gives a smaller drawing buffer than asked for when it cannot have that one (memory): then that is the size.
+        if (gl.drawingBufferWidth < cw || gl.drawingBufferHeight < ch) { canvas.width = Math.max(1, gl.drawingBufferWidth); canvas.height = Math.max(1, gl.drawingBufferHeight); }
+      }
       makeTarget();
     },
     /** Changes the drawing size in pixels and the anti-aliasing samples (0, 2, 4, 8) from the next frame on. A second change before that frame adds to the first. */

@@ -1,0 +1,44 @@
+Version 2.0.3 makes the website version hold up on a busy or limited web server, and adds more of the settings players asked for. It also fixes three bugs. Players, settings and saved places from 2.0.0, 2.0.1 and 2.0.2 are kept.
+
+## Changes
+
+- **Fewer requests, and a busy server is waited for.**
+  - The game's files now come in packs per world. A cold start into a world asks for about 31 files instead of some 700, and the page loads as one script instead of about 25.
+  - When a server answers "too many requests" (429) or "busy" (503), the game waits as the server asks, or 1 to 30 seconds, and shows a line about it.
+  - When a file the game needs keeps being refused, the game stands still and offers "Opnieuw proberen" instead of failing.
+  - Up to 2.0.2 a server with a request limit of 10 requests in 10 seconds left the page black.
+  - Updating the website no longer touches unchanged files. Before, every update gave all files a new date, so a returning player's browser downloaded half-watched movies again from the start (`tools/deploy-site.sh`).
+- **Render scale from 0.25× to 5×**, in steps of 0.25×. It used to be 25 to 200 percent.
+- **F9 hides and shows the gear.**
+  - Loading the saved place moved from F9 to F8.
+  - On a touch screen, a finger held for a second in the top right corner brings the gear back.
+  - The controller's R3 opens the settings, where Tandwiel tonen does the same.
+
+## Fixes
+
+- **Spel stoppen from the game's own Esc menu, its pause or the retry screen** did nothing: the game ran on behind the message. It now returns to the menu with the progress kept.
+- **A black picture under a paused game:** when the browser lost the graphics context and gave it back while the game was paused, the picture stayed black until play went on. It is drawn again at once.
+- **Sound objects were never freed.**
+  - Each world load left about 42 behind, which a very long session could run out of.
+  - They are now reused.
+  - A saved place from 2.0.2 continues as before.
+
+## Hosting it yourself
+
+`dist/site/` (`npm run package`) is the whole browser version. `docs/hosting.md`, "On another website", has an nginx example and the checks for a copy on your own server. It was tested with nginx 1.22 on a separate address.
+
+## Tested and Not Tested
+
+- **Tested:**
+  - **The Forest:** played from a new adventure on Normaal to the mirror and into world 2 by keyboard input in the Node runner. That included one death and retry, the game's own save of the finished world, and a relaunch from it.
+  - **The other four worlds:** entered in headless Chromium and Playwright's Firefox, with picture, sound and walking. In Playwright's Linux WebKit, Castle, Graveyard and Tower passed. Caves passed with the package but not from the development server (the known death of that build's in-process WebGL, not Safari).
+  - **Menu, saves, settings, the gear, touch and request limits:** checked in headless Chromium.
+  - **The package:** checked behind a stand-in server and behind nginx on another address.
+  - **The upgrade from 2.0.2:** rehearsed on a staging copy of the live site, covering a returning player, an open tab and a new player.
+  - **Phone, slow CPU and memory:** the phone checks, saves with the page's thread four times slower, and the heap over all five worlds (a peak of 68 MB).
+  - **Desktop and Android:** the Linux package played world 1. The Windows package showed its first screen in a new Wine prefix. On an Android 15 emulator, the app ran world 1 at 60 fps with the touch stick, in both orientations.
+- **Not tested:**
+  - A hand play of a whole world.
+  - Real Safari.
+  - macOS, Windows on real hardware, the arm64 packages and a real Android phone.
+- **Known:** a small leak of the original remains, 0.6 to 1.5 MB per world change, with room for more than eighty world changes in one session.

@@ -39,7 +39,8 @@ adb('shell', 'am', 'force-stop', APP);
 adb('shell', 'am', 'start', '-n', `${APP}/com.nostalgiarealm.redcatspookkasteel.MainActivity`, '-e', 'query', `'autostart=1&world=${Number(opt('world', 1))}'`);
 await sleep(Number(opt('wait', 25)) * 1000);
 
-const GAME = `const src = [...document.querySelectorAll('script[type=module]')].map((s) => s.src).find((s) => s.endsWith('/web/main.js')); const { game } = await import(src.replace('main.js', 'game.js'));`;
+// the page's game object (since 2.0.3 the page is one bundle, source/web/page.js, without main.js and game.js modules)
+const GAME = `const game = window.RecompGame; if (!game) throw new Error('no window.RecompGame on the page');`;
 const has = await page(`${GAME}
   const w = new Worker(URL.createObjectURL(new Blob(["onmessage = () => { let r; try { const gl = new OffscreenCanvas(8, 8).getContext('webgl2'); const d = gl && gl.getExtension('WEBGL_debug_renderer_info'); r = gl ? (d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'yes') : 'no'; } catch (e) { r = 'throws ' + e.message; } postMessage({ isolated: self.crossOriginIsolated, webgl2: r }); }"], { type: 'text/javascript' })));
   const worker = await new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage(0); setTimeout(() => res('no answer'), 5000); });

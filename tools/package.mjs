@@ -5,10 +5,14 @@
 //
 //   dist/site/
 //     index.html, build.json     the page; always checked with the server
-//     app/<revision>/source/     the scripts and styles of the page and of the game thread
+//     app/<revision>/source/     the scripts and styles of the page and of the game thread: bundled
+//                                (esbuild) into page.js, worker.js, render-worker.js and save-worker.js
+//                                under source/web/ and one style sheet source/menu/site.css, so that
+//                                the page asks for a few files instead of sixty (--no-bundle: as they are)
 //     app/<revision>/game/       the recompiled game module and its lists
 //     assets/                    the menu's artwork, voices, music, movies and help text
 //     data/                      the original game files the game module reads
+//     data/packs/                those files joined per world (tools/packs.mjs), for fewer requests
 //
 // <revision> is made from the content of everything under it: a build with other scripts or
 // another game module gets another folder name, so a browser never mixes the files of two builds,
@@ -25,6 +29,8 @@ import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { input } from './inputs.mjs';
+import { makePacks } from './packs.mjs';
+import { createRequire } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGINALS = process.env.RC_ORIGINALS || input('RC_ORIGINAL_DECOMPILED/originals');
@@ -51,7 +57,7 @@ const ASSET_RULES = [
   ['icons', /^(redcat\.ico|apple-touch-icon\.png|kde-touchscreen\.svg|KDE-TOUCHSCREEN\.md)$/],
   ['icons/licenses/breeze-icons', /./],
 ];
-const GZIP = /\.(html|js|css|json|svg|wasm|bin|bsp|act|bmp|ini|dso|wps|ds|wav|tga|adb|ghc|max|txt|md)$/i;
+const GZIP = /\.(html|js|css|json|svg|wasm|bin|bsp|act|bmp|ini|dso|wps|ds|wav|tga|adb|ghc|max|txt|md|pack)$/i;
 
 for (const f of GAME_FILES) if (!fs.existsSync(path.join(ROOT, 'public/game', f))) fail(`public/game/${f} is missing (npm run recompile; node tools/build-manifest.mjs; node tools/build-preload.mjs)`);
 if (!fs.existsSync(ORIGINALS)) fail('the original game files were not found at ' + ORIGINALS);
@@ -76,12 +82,41 @@ const moveCssUrls = (css, from, to) => css.replace(/url\(\s*(["']?)([^"')]+)\1\s
   return `url(${q}${posix.relative(posix.dirname(to), target)}${q})`;
 });
 const app = new Map();       // path below app/<revision>/ -> bytes
-for (const rel of walk(path.join(ROOT, 'source'))) {
-  let data = fs.readFileSync(path.join(ROOT, 'source', rel));
-  if (rel.endsWith('.css')) data = Buffer.from(moveCssUrls(data.toString('utf8'), 'source/' + rel, 'app/R/source/' + rel));
-  app.set('source/' + rel, data);
+// The page's style sheets and scripts, in the order public/index.html loads them.
+const PAGE_CSS = ['menu/style.css', 'menu/original-menu.css', 'menu/native-help.css', 'menu/port.css', 'web/touch.css'];
+const PAGE_JS = ['menu/menu.js', 'web/main.js'];
+const WORKERS = ['web/worker.js', 'web/render-worker.js', 'web/save-worker.js'];          // new Worker(new URL('./x.js', import.meta.url)) in game.js
+const bundle = !has('no-bundle');
+if (bundle) {
+  // esbuild: this project's devDependency, else the one beside it (../RCSPOOK_NEW) in a checkout without node_modules
+  const from = [ROOT, path.resolve(ROOT, '../RCSPOOK_NEW')].find((dir) => fs.existsSync(path.join(dir, 'node_modules/esbuild')));
+  if (!from) fail('esbuild is missing: npm ci (or --no-bundle)');
+  const esbuild = createRequire(path.join(from, 'x.js'))('esbuild');
+  const build = (entry, contents) => esbuild.buildSync({
+    ...(contents ? { stdin: { contents, resolveDir: path.join(ROOT, 'source/web'), sourcefile: entry } } : { entryPoints: [path.join(ROOT, 'source', entry)] }),
+    bundle: true, format: 'esm', target: 'es2022', write: false, legalComments: 'inline', charset: 'utf8', logLevel: 'error',
+  }).outputFiles[0].contents;
+  // one entry for both page scripts: they share game.js and the other modules, which must exist once
+  app.set('source/web/page.js', Buffer.from(build('page.js', PAGE_JS.map((f) => `import '../${f}';`).join('\n'))));
+  for (const w of WORKERS) app.set('source/' + w, Buffer.from(build(w)));
+  app.set('source/menu/site.css', Buffer.from(PAGE_CSS.map((f) => `/* ${f} */\n` + moveCssUrls(fs.readFileSync(path.join(ROOT, 'source', f), 'utf8'), 'source/' + f, 'app/R/source/menu/site.css')).join('\n')));
+} else {
+  for (const rel of walk(path.join(ROOT, 'source'))) {
+    let data = fs.readFileSync(path.join(ROOT, 'source', rel));
+    if (rel.endsWith('.css')) data = Buffer.from(moveCssUrls(data.toString('utf8'), 'source/' + rel, 'app/R/source/' + rel));
+    app.set('source/' + rel, data);
+  }
 }
 for (const f of GAME_FILES) app.set('game/' + f, fs.readFileSync(path.join(ROOT, 'public/game', f)));
+// the packs (tools/packs.mjs): their list goes with the game module, the packs themselves under data/packs/
+const packed = makePacks(JSON.parse(app.get('game/preload.json').toString('utf8')), JSON.parse(app.get('game/files.json').toString('utf8')), ORIGINALS);
+app.set('game/packs.json', Buffer.from(JSON.stringify(packed.index)));
+// the menu's artwork in one file (source/menu/art.js): assets/menu/menu.<hash>.pack, its list game/art.json
+const artNames = fs.readdirSync(path.join(MENU_ASSETS, 'menu')).filter((n) => /\.png$/i.test(n)).sort();
+const artParts = artNames.map((n) => fs.readFileSync(path.join(MENU_ASSETS, 'menu', n)));
+const artBytes = Buffer.concat(artParts);
+const artRel = `assets/menu/menu.${createHash('sha256').update(artBytes).digest('hex').slice(0, 12)}.pack`;
+{ let at = 0; app.set('game/art.json', Buffer.from(JSON.stringify({ url: artRel, size: artBytes.length, files: artNames.map((n, k) => { const e = [n, at, artParts[k].length]; at += artParts[k].length; return e; }) }))); }
 const hash = createHash('sha256');
 for (const [rel, data] of [...app].sort((a, b) => (a[0] < b[0] ? -1 : 1))) { hash.update(rel + '\0' + data.length + '\0'); hash.update(data); }
 const revision = hash.digest('hex').slice(0, 12);
@@ -89,6 +124,12 @@ for (const [rel, data] of app) put(`app/${revision}/${rel}`, data);
 
 // --- the page -------------------------------------------------------------------------------------
 let html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+if (bundle) {
+  const links = PAGE_CSS.map((f) => `<link rel="stylesheet" href="source/${f}">`), scripts = PAGE_JS.map((f) => `<script type="module" src="source/${f}"></script>`);
+  for (const tag of [...links, ...scripts]) if (!html.includes(tag)) fail('public/index.html no longer has ' + tag + ' (tools/package.mjs PAGE_CSS, PAGE_JS)');
+  html = html.replace(links[0], '<link rel="stylesheet" href="source/menu/site.css" data-touch-css>').replace(scripts[0], '<script type="module" src="source/web/page.js"></script>');
+  for (const tag of [...links.slice(1), ...scripts.slice(1)]) html = html.replace(tag + '\n', '').replace(tag, '');
+}
 let moved = 0;
 html = html.replace(/\b(src|href)="source\//g, (all, attr) => { moved++; return `${attr}="app/${revision}/source/`; });
 if (!moved) fail('public/index.html refers to no file under source/');
@@ -111,6 +152,8 @@ for (const [rel, size] of manifest.files) {
   if (!fs.existsSync(from) || fs.statSync(from).size !== size) fail(`${from} is missing or not the ${size} bytes of public/game/files.json (node tools/build-manifest.mjs; node tools/build-preload.mjs)`);
   copy(from, 'data/' + rel);
 }
+for (const { rel, bytes } of packed.packs) put('data/' + rel, bytes);
+put(artRel, artBytes);
 
 // --- smaller copies for the server to send ----------------------------------------------------------
 let gz = 0, saved = 0;

@@ -46,7 +46,7 @@ const GS_LOADING = 1;           // CAdamGame +0x98 (game.scene().state): the wor
 const LOOK_FACTOR = 3;          // mouse pixels per CSS pixel of finger movement, as in the JavaScript port (TOUCH_LOOK_GAIN)
 const DEAD = 0.12;              // of the stick's radius: takes out a finger's jitter, the rest stays gradual (the JavaScript port's touch-controls.js)
 const stage = document.getElementById('stage');
-if (!document.querySelector('link[href$="touch.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('./touch.css', import.meta.url).href; document.head.appendChild(l); }
+if (!document.querySelector('link[href$="touch.css"], link[data-touch-css]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('./touch.css', import.meta.url).href; document.head.appendChild(l); }
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; if (text) e.textContent = text; return e; };
 const root = el('div', 'touch-controls');

@@ -38,6 +38,8 @@ import { gdiSlider } from './gdi-slider.js';
 import { createExport, parseImport, applyImport, MAX_IMPORT_BYTES } from './save-export.js';
 import { touchEnabled } from '../web/touch.js';
 import { adoptBindings } from '../web/keybinds.js';
+import { fetchOk, hostLimited } from '../web/fetch-gate.js';
+import { loadArt } from './art.js';
 
 const { players, settings } = game;
 const $ = (id) => document.getElementById(id);
@@ -542,7 +544,7 @@ game.onStatus = (s, brief) => {
 // a save state that lands after the game has ended: Startinfo should know about it
 window.addEventListener('recomp-saved', () => { if (mode === 'menu') refreshSaves().then(refreshMenu); });
 // A world reached is open in Snelspel from the moment it is reached, not from the next time the menu sees the
-// player's file: an older place loaded in the game (Eerder avontuur laden, F9) puts that file back.
+// player's file: an older place loaded in the game (Eerder avontuur laden, F8) puts that file back.
 window.addEventListener('recomp-world', (e) => { if (e.detail && e.detail.adventure) noteUnlocked(e.detail.player); });
 
 // --- Instellingen over a running game: F10 or the gear ----------------------------------------
@@ -560,6 +562,20 @@ function openGameSettings() {
   settingsMenu.open({ inGame: true });
 }
 gear.addEventListener('click', openGameSettings);
+// F9 hides and shows the gear (game.js; the setting Tandwiel tonen). A hidden gear is gone from the page, so it takes no click
+// or touch. Without a keyboard it comes back by R3 and the setting, or by holding the top right corner of the stage for a second.
+const showGear = () => document.documentElement.classList.toggle('gear-hidden', game.settings.get('showGear') === false);
+showGear();
+game.settings.onChange((key) => { if (key === 'showGear') showGear(); });
+let cornerHold = 0;
+$('stage').addEventListener('pointerdown', (e) => {
+  if (game.settings.get('showGear') !== false || !game.running) return;
+  const r = $('stage').getBoundingClientRect();
+  if (e.clientX < r.right - 72 || e.clientY > r.top + 72) return;
+  clearTimeout(cornerHold);
+  cornerHold = setTimeout(() => game.settings.set('showGear', true), 1000);
+}, { capture: true });
+for (const type of ['pointerup', 'pointercancel']) $('stage').addEventListener(type, () => clearTimeout(cornerHold), { capture: true });
 /** "Spel stoppen" in the in-game settings: a save state first, then the game's own way out. */
 async function stopGame() {
   if (!game.running) return;
@@ -575,7 +591,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) audio
 
 // --- keyboard ----------------------------------------------------------------------------------
 const keyboardNav = new GamepadMenu(), gamepadMenu = new GamepadMenu(), gamepadNav = new GamepadNav({ deadzone: () => settings.get('deadzone') });
-const DIALOGS = ['controller-lost', 'native-help-viewer', 'menu-fatal', 'menu-restart', 'recovery-saves', 'player-import-dialog', 'player-delete-dialog', 'player-name-dialog', 'player-list', 'quit-confirmation', 'settings'];
+const DIALOGS = ['server-wait', 'controller-lost', 'native-help-viewer', 'menu-fatal', 'menu-restart', 'recovery-saves', 'player-import-dialog', 'player-delete-dialog', 'player-name-dialog', 'player-list', 'quit-confirmation', 'settings'];
 function menuRoot() {
   for (const id of DIALOGS) if ($(id).open) return $(id);
   for (const id of ['menu-quit-done', 'menu']) if (!$(id).hidden) return $(id);
@@ -632,6 +648,7 @@ function controllerBack(root) {
   switch (root.id) {
     case 'native-help-viewer': nativeHelp.back(); break;
     case 'menu-fatal': $('menu-fatal').close(); break;
+    case 'server-wait': break;          // only "Opnieuw proberen" closes it
     case 'menu-restart': cancelRestart(); break;
     case 'recovery-saves': closeRecovery(); break;
     case 'player-import-dialog': case 'player-delete-dialog': case 'player-name-dialog': case 'player-list': playerMenu.back(root.id); break;
@@ -733,7 +750,8 @@ function preloadArtwork() {
   for (const paw of ['0004', '0006', '0212', '0213', '0216', '0217', '0219', '0222', '0223']) for (let k = 0; k < 3; k++) files.push(`${paw}000${k}`);
   for (let n = 0; n < 3; n++) for (let k = 0; k < 3; k++) files.push(`030${n}000${k}`);
   for (let n = 0; n < 5; n++) { files.push(`100${n}0000`); for (let k = 0; k < 5; k++) files.push(`040${n}000${k}`); }
-  preloadArtwork.images = files.map((name) => { const img = new Image(); img.src = `assets/menu/${name}.png`; return img; });
+  // through the download gate (fetch-gate.js): a host that refuses for a moment is waited for, and the picture is in the browser's cache when a button needs it
+  preloadArtwork.done = Promise.all(files.map((name) => fetchOk(`assets/menu/${name}.png`).then((r) => r.blob(), () => null)));
 }
 
 // --- start ----------------------------------------------------------------------------------------
@@ -777,7 +795,7 @@ async function init() {
   if (!params.has('autostart')) game.forgetSnelspel();
   await refreshSaves();
   adoptPlayer();
-  nativeHelp = new NativeHelp({ audio, extra: PORT_HELP });
+  nativeHelp = new NativeHelp({ audio, extra: PORT_HELP, fetch: fetchOk });
   originalMenu = new OriginalMenu({
     audio, getState,
     setDifficulty: (value) => { draft[flow()] = value; },
@@ -802,7 +820,7 @@ async function init() {
     flightChoice: { get: () => !!(players.current && rec(players.current).flight), set: (on) => { if (players.current) { rec(players.current).flight = !!on; keep(); } } },
     onClose: (inGame) => { if (inGame) { game.setPaused(false); gear.blur(); } else refreshMenu(); },
     onStopGame: stopGame,
-    // the saved place of the game that runs, again (as F9); and, in an adventure, an older one
+    // the saved place of the game that runs, again (as F8); and, in an adventure, an older one
     onLoadSave: () => { game.reload(); },
     onRecovery: (ask) => { const can = !!(lastGame && lastGame.adventure) && !!settings.get('recovery'); if (ask === 'available') return can; if (can) openRecovery(true); return can; },
   });
@@ -818,12 +836,24 @@ async function init() {
   $('menu-restart-no').addEventListener('click', cancelRestart);
   $('menu-restart').addEventListener('cancel', (e) => { e.preventDefault(); cancelRestart(); });
   $('menu-fatal-close').addEventListener('click', () => $('menu-fatal').close());
+  // The server kept refusing a file the running game waits for (source/web/worker.js fetchSync). The game stands
+  // still and loses nothing; the player asks for the file again when the connection or the server is back.
+  let stalledRetry = null;
+  window.addEventListener('recomp-stalled', (e) => {
+    stalledRetry = e.detail.retry;
+    $('server-wait-message').textContent = `Het spel wacht op ${e.detail.file}. Je voortgang blijft bewaard. Probeer het opnieuw zodra je verbinding of de server weer werkt.`;
+    if (!$('server-wait').open) $('server-wait').showModal();
+    $('server-wait-retry').focus();
+  });
+  $('server-wait').addEventListener('cancel', (e) => e.preventDefault());
+  $('server-wait-retry').addEventListener('click', () => { $('server-wait').close(); const retry = stalledRetry; stalledRetry = null; if (retry) retry(); });
   settings.onChange((key, value) => {
     if (key === 'volume') audio.setVolume(value / 100);
     else if (key === 'unlockAll' || key === 'touch' || key === 'recovery') refreshMenu();
   });
   requestAnimationFrame(pollController);
-  setTimeout(preloadArtwork, 300);
+  // the artwork in one download (art.js); without its list, the pictures the pages need later one by one
+  loadArt(new URL('../../game/art.json', import.meta.url).href).then((packed) => { if (!packed) setTimeout(preloadArtwork, 300); });
 
   if (!game.supported()) { console.warn(`[${game.unsupportedReason()}] ${game.unsupportedDetail()}`); notice(UNSUPPORTED); offerClassic(); }
   await opening;

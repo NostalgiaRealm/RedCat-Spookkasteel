@@ -9,7 +9,7 @@
 //   game.stop()                          asks the game to quit, as closing its window would
 //   game.save()                          takes a save state now (also F5, every minute (every three on a phone), when the page is hidden and when the world changes)
 //   await game.saveInfo(player)          { savedAt, world, adventure, difficulty } or null; game.onSaved / event 'recomp-saved'
-//   await game.reload()                  loads the saved place of the game that runs (also F9); game.reload({ recovery: 'r2' }) an older one
+//   await game.reload()                  loads the saved place of the game that runs (also F8); game.reload({ recovery: 'r2' }) an older one
 //   await game.recoveryInfo(player)      the older saved places of a player's adventure: [{ id, minutes, savedAt, world }]
 //   await game.loadRecovery(player, id)  makes one of them the saved place (then start with resume: true)
 //   event 'recomp-save-skipped'          { why: 'dead' | 'quit' }: a state that was asked for is not taken now (worker.js onPass)
@@ -34,6 +34,7 @@ import { phone } from './device.js';
 import { STATE_ABI } from '../host/snapshot.js';
 import { FIX_NAMES, fixFlags } from '../host/fixes.js';
 import { RECOVERY, planRotation, minutesAgo } from './recovery.js';
+import { gateMemory, shareGate, onServerBusy, fetchOk } from './fetch-gate.js';
 import { readBindings, vksFor, walkKeys, defaultBindings, cameraKeysOf, bindingLabel } from './keybinds.js';
 
 let canvas = document.getElementById('screen');
@@ -41,6 +42,15 @@ const stage = document.getElementById('stage');
 const baseUrl = new URL('.', document.baseURI).href;
 // the recompiled game module and its lists: next to the scripts, wherever these are served from
 const gameUrl = new URL('../../game/', import.meta.url).href;
+// The download gate (fetch-gate.js) of the page, shared with each game thread: a refusal either side gets pauses both.
+const gate = gateMemory();
+shareGate(gate);
+/** A download waits for the server: the player is told (during play by the notice line, else by the status line). */
+const serverBusy = (ms) => {
+  const text = `De server is even bezet. Het spel wacht ${Math.max(1, Math.round(ms / 1000))} s en gaat dan verder met laden.`;
+  if (game.running) showNotice(text); else if (game.onStatus) game.onStatus(text);
+};
+onServerBusy(serverBusy);
 
 let ctrl = null, ring = null, worker = null, audio = null, tickHandle = 0;
 // The render worker (render-worker.js) draws on the canvas. A canvas can be handed to a worker only
@@ -226,7 +236,9 @@ const sendScale = () => {
 const sendScaleSoon = () => { clearTimeout(scaleTimer); scaleTimer = setTimeout(sendScale, 150); };
 window.addEventListener('resize', () => { layout(); sendScaleSoon(); sendShapeSoon(); });
 settings.onChange((key, value) => {
-  if (key === 'resolution' || key === 'renderScale' || key === 'msaa') quality.reset();
+  // (a longer wait after the player's own change: frames still queued at the size before, 5x with MSAA say, drain slowly,
+  // and the scale he had just chosen was lowered over them; seen 2026-12-21 in a software renderer: 0.5x stored as 0.25x)
+  if (key === 'resolution' || key === 'renderScale' || key === 'msaa') quality.reset(8);
   if (key === 'resolution' || key === 'renderScale') sendScale();
   if (key === 'resolution' || key === 'widescreen') sendShapeSoon();
   else if (key === 'msaa') push(EV.SETTING, SET.MSAA, value);
@@ -369,8 +381,8 @@ const limiter = phone ? {
 // On every device, a desktop too (as the JavaScript port did; only the 60 frames per second limit above is a phone's):
 // When the game draws fewer than 30 frames per second for three seconds in a row, the render scale
 // goes down by 25 points (not below 25) and anti-aliasing off, and both are kept as the settings,
-// so the menu shows what is in use. The first two seconds of a game, and after a pause or a change
-// of these settings, do not count. Unlike the JavaScript port's, this only acts when the graphics
+// so the menu shows what is in use. The first two seconds of a game and after a pause, and the first
+// eight after a change of these settings (the player's or this one's), do not count. Unlike the JavaScript port's, this only acts when the graphics
 // chip was at work for at least half of the time (`busy` in the statistics, measured by the render
 // worker: webgl.js takeBusy). A world that is loading, a processor too slow for the game itself,
 // and a display that gives few ticks (a phone saving power shows 30 a second, and less in a window
@@ -379,7 +391,7 @@ const limiter = phone ? {
 // ticks down, so that thread waits for the display in both cases.
 const quality = {
   warm: 2, low: 0,
-  reset() { this.warm = 2; this.low = 0; },
+  reset(warm = 2) { this.warm = Math.max(warm, this.warm || 0); this.low = 0; },
   sample(d) {
     if (!game.running || paused() || skipping()) { this.reset(); return; }        // (every device, as in the JavaScript port; until 2026-11-14 a phone only)
     if (this.warm > 0) { this.warm--; return; }
@@ -433,7 +445,7 @@ const lostText = (kind, world) => (kind === 'version' ? 'Je opgeslagen plek past
 
 // --- save states: one per player and kind of game, kept compressed in IndexedDB --------
 // Keys of the store: 'player<n>' the saved place of the player's adventure; 'player<n>.quick' that
-// of a Snelspel, which only serves the Snelspel that runs (F5 and F9, a tab that comes back) and
+// of a Snelspel, which only serves the Snelspel that runs (F5 and F8, a tab that comes back) and
 // goes when it ends, so that a Snelspel never costs the place in the adventure; 'player<n>.r1',
 // '.r2', '.r3' older places of the adventure (recovery points, recovery.js), when the setting
 // `recovery` is on.
@@ -514,16 +526,8 @@ const dbKeys = () => withStore('readonly', (s) => s.getAllKeys());
 // host's hand-kept state number. The game thread's own, finer identity is inside the state.
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 let buildAsked = null;
-/** The list, asked for again when the server refuses for a moment (after 0.3, 0.6 and 1.2 s), as the game thread does for its files. */
-const fetchMeta = async () => {
-  for (let attempt = 0; ; attempt++) {
-    let status = 0;
-    try { const r = await fetch(gameUrl + 'spook.meta.json'); if (r.ok) return await r.arrayBuffer(); status = r.status; } catch (e) { status = 0; }
-    const passing = status === 0 || status === 408 || status === 429 || status >= 500;
-    if (!passing || attempt >= 3) throw new Error(status ? 'HTTP ' + status : 'geen antwoord');
-    await new Promise((done) => setTimeout(done, 300 << attempt));
-  }
-};
+/** The list, through the download gate (fetch-gate.js), as the game thread fetches its files. */
+const fetchMeta = () => fetchOk(gameUrl + 'spook.meta.json').then((r) => r.arrayBuffer());
 const buildId = () => buildAsked || (buildAsked = fetchMeta()
   .then((bytes) => crypto.subtle.digest('SHA-256', bytes))
   .then((sum) => hex(sum).slice(0, 16) + '.' + STATE_ABI)
@@ -574,7 +578,7 @@ const faultOf = (rec, player, build) => {
   if (!Number.isFinite(rec.savedAt) || !int(rec.logicalW) || rec.logicalW < MODE_SHORT_W || rec.logicalW > MODE_MAX_W
     || (rec.logicalH !== undefined && !(int(rec.logicalH) && rec.logicalH >= MODE_SHORT_H && rec.logicalH <= MODE_MAX_H))) return ['damaged', 'no time or screen size in it'];
   // Not for the record the game that runs was continued from: its try is counted until that game has run for
-  // PROVEN_MS, and F9, the settings over the game or the list of older places asked within those seconds of a
+  // PROVEN_MS, and F8, the settings over the game or the list of older places asked within those seconds of a
   // second try would otherwise take a state that is plainly good for one that failed twice, and delete it.
   const running = current && current.fresh.player === player && current.resumedAt === rec.savedAt;
   if (!running && tries.count(player, rec.savedAt) >= 2) return ['damaged', 'continuing from it ended badly twice'];
@@ -702,6 +706,13 @@ const packOf = (id) => {
   }
   return p;
 };
+// The scripts of the three workers come through the download gate (fetch-gate.js) before a worker is made of one: a host
+// that refuses for a moment is waited for, where the browser's own load of a worker's script would just fail. The browser
+// then takes the script from its cache (app/ is kept for a year, docs/hosting.md). Once per page, before a game starts.
+const WORKER_SCRIPTS = ['./worker.js', './render-worker.js', './save-worker.js'].map((f) => new URL(f, import.meta.url).href);
+let scriptsHad = null;
+const workerScripts = () => scriptsHad || (scriptsHad = Promise.all(WORKER_SCRIPTS.map((url) => fetchOk(url).then((r) => r.arrayBuffer())))
+  .catch((e) => { scriptsHad = null; console.warn('[laden] een script van het spel kwam niet door de wachtrij; de browser haalt het zelf', e.message); }));
 const startSaver = () => {
   if (saver) return saver;
   const mine = saver = new Worker(new URL('./save-worker.js', import.meta.url), { type: 'module' });
@@ -854,7 +865,7 @@ function startPainter(port) {
 async function warm(urls, forWorker) {
   for (const url of urls || []) {
     if (worker !== forWorker) return;
-    try { const r = await fetch(url, { priority: 'low' }); await r.arrayBuffer(); } catch (e) { /* the game fetches it itself when it needs it */ }
+    try { const r = await fetchOk(url, { priority: 'low' }); await r.arrayBuffer(); } catch (e) { /* the game fetches it itself when it needs it */ }
   }
 }
 
@@ -931,6 +942,7 @@ async function begin(fresh, resume, note) {
   audio.resume();
   if (game.onStatus) game.onStatus('Laden…');
   if (note) showNotice(note);
+  await workerScripts();
   ctrl = new Int32Array(new SharedArrayBuffer(64 * 4));
   ring = new Int32Array(new SharedArrayBuffer(RING * REC * 4));
   // the game thread's frames go straight to the render worker, through a channel of their own
@@ -961,7 +973,12 @@ async function begin(fresh, resume, note) {
   };
   // the page is left (closed, another address, hidden) while the continued game stands: that is no failed try
   leaving = () => { if (worker === mine && resumed) tries.clear(player); };
-  current = { fresh, leave: () => leaving(), get resumedAt() { return resumed ? resumed.savedAt : null; } };
+  current = { fresh, leave: () => leaving(), get resumedAt() { return resumed ? resumed.savedAt : null; },
+    // "Spel stoppen" while the game is inside one of its own loops (its Esc menu, its pause, the retry screen): those loops
+    // do not end on the close request (seen 2026-11-14, Chromium and WebKit), so the page ends this game as the game
+    // would have: the 'exit' below. Its player file is already stored (every write is, 'persist'); no state can be taken
+    // there, so the last stored one stays, unless the file has moved past it (the 'exit' rule).
+    endFromPage: () => { if (worker === mine) worker.onmessage({ data: { t: 'exit', code: 0, stopped: true } }); } };
   readCameraKeys();
   crashed = (d) => {
     if (worker !== mine) return;
@@ -986,7 +1003,7 @@ async function begin(fresh, resume, note) {
         if (resumed && resumed.at && performance.now() - resumed.at > PROVEN_MS) { tries.clear(player); resumed = null; }
         quality.sample(d);
         if (d.world && !worldSeen) { worldSeen = true; armNotice(); }
-        game.stats = d; if (d.cheats) { game.cheats.state = d.cheats; if (game.cheats.onChange) game.cheats.onChange(d.cheats); } if (game.onStats) game.onStats(d); break;
+        game.stats = d; window.dispatchEvent(new CustomEvent('recomp-stats')); if (d.cheats) { game.cheats.state = d.cheats; if (game.cheats.onChange) game.cheats.onChange(d.cheats); } if (game.onStats) game.onStats(d); break;
       case 'log': console.log('[game]', d.s); break;
       case 'persist': gameFiles.persisted(d.path, d.data); if (bindsOf && new RegExp('\\\\PLAYER' + bindsOf + '\\.INI$', 'i').test(d.path)) loadBinds(bindsOf); break;
       case 'state': {          // (the game's writes before this state have arrived before it)
@@ -1028,6 +1045,9 @@ async function begin(fresh, resume, note) {
         window.dispatchEvent(new CustomEvent('recomp-skip', { detail: { result: d.result, frames: d.frames, ms: d.ms, tailMs: d.tailMs, tailWhy: d.tailWhy, fineFrames: d.fineFrames, wallMs: Math.round(performance.now() - skipSince) } }));
         break;
       case 'subtitle': setSubtitle(d.text); break;
+      case 'busy': serverBusy(d.ms); break;
+      // the server kept refusing a file the game waits for: the player may ask again (the game stands still meanwhile)
+      case 'stalled': window.dispatchEvent(new CustomEvent('recomp-stalled', { detail: { file: d.file, retry: () => { if (ctrl) { Atomics.store(ctrl, CTRL.RETRY, 1); Atomics.notify(ctrl, CTRL.RETRY); } } } })); break;
       case 'cheat': game.cheats.state = d.state; if (game.cheats.onChange) game.cheats.onChange(d.state); break;
       case 'messagebox':
         // the original shows these with MessageBox; the answer is OK
@@ -1060,7 +1080,7 @@ async function begin(fresh, resume, note) {
   };
   worker.onerror = (e) => crashed({ message: e.message || 'De spelthread is gestopt', stack: '' });
   worker.postMessage({
-    t: 'start', ctrl: ctrl.buffer, ring: ring.buffer, baseUrl, gameUrl,
+    t: 'start', ctrl: ctrl.buffer, ring: ring.buffer, baseUrl, gameUrl, gate,
     width: logicalW, height: logicalH, port: frames.port1,
     debugLog: new URLSearchParams(location.search).has('log'), saved: gameFiles.entries(), launch, restore, firstPerson: settings.get('camera') === 'first',
     // for a state that turns out unusable: is the booted game the one the caller asked for, and does he fly
@@ -1148,13 +1168,25 @@ export const game = {
     try { await begin(fresh, !!resume, ''); } finally { starting = false; }
   },
   /** Asks the game to quit the way closing its window does (it writes its files and ends). */
-  stop() { if (game.running) { stopAsked = true; Atomics.store(ctrl, CTRL.CLOSE, 1); } },
+  stop() {
+    if (!game.running) return;
+    stopAsked = true; Atomics.store(ctrl, CTRL.CLOSE, 1);
+    // the game's main loop takes the close request within a frame; its own loops do not (current.endFromPage above). After
+    // 15 s without an end the page ends it in any case.
+    const which = current, since = performance.now();
+    const watch = () => {
+      if (!game.running || current !== which || !stopAsked) return;
+      if (game.scene().nested || performance.now() - since > 15000) { console.info('[stop] het spel stopt vanuit de pagina'); which.endFromPage(); return; }
+      setTimeout(watch, 500);
+    };
+    setTimeout(watch, 1000);
+  },
   /** manual: the player asked himself (F5): he is told when no state can be taken now. */
   save({ manual = false } = {}) { if (!game.running) return; saveDue = performance.now() + SAVE_EVERY; if (manual) manualSave = true; if (canPack) Atomics.add(ctrl, CTRL.SAVE, 1); else saveFailed(new Error('this browser has no CompressionStream')); },
   /** The saved place the game that runs would go back to with reload(): { savedAt } or null. */
   async reloadInfo() { const c = current; if (!c) return null; const s = await readState(c.fresh.player, kindOf(c.fresh)); return s ? { savedAt: s.savedAt, world: s.launch.world } : null; },
   /**
-   * Loads the saved place of the game that runs, in place of that game (F9, and "Opgeslagen plek
+   * Loads the saved place of the game that runs, in place of that game (F8, and "Opgeslagen plek
    * laden" in the settings over a game). recovery: 'r1' | 'r2' | 'r3' first makes that older place
    * of the adventure the saved place. Resolves false, with the game left as it is, when there is
    * no such place. Leaving the running game this way is no failed try to continue (see `tries`).
@@ -1263,6 +1295,8 @@ export const game = {
     god(on) { push(EV.CHEAT, CHEAT.GOD, on ? 1 : 0); },
     /** Shows or hides the original's hidden cheat page in the game's own menu (Esc). */
     originalMenu(on) { push(EV.CHEAT, CHEAT.MENU, on ? 1 : 0); },
+    /** The next world, as the end of a world does (the game's own command "nextsave"). For the checks; the page offers it nowhere. */
+    nextWorld() { push(EV.CHEAT, CHEAT.NEXT, 1); },
   },
 
   /** Raw input for touch and gamepad code: Windows virtual-key codes, mouse movement in game pixels, buttons 0 left 1 right 2 middle. */
@@ -1306,6 +1340,13 @@ export const game = {
   },
   /** The most samples the renderer can use: the render worker's own answer once a game has run, else asked once on the page. 0: not known. */
   maxSamples,
+  /** What the renderer draws with now: { width, height, samples, scale (of the chosen resolution), reduced (less than asked) }, or null without a running game. */
+  renderInfo() {
+    const d = game.stats;
+    if (!game.running || !d || !d.width) return null;
+    const [w, h] = drawSize(), asked = settings.get('renderScale') / 100;
+    return { width: d.width, height: d.height, samples: d.samples | 0, scale: asked * d.width / w, reduced: d.width < w - 1 || d.height < h - 1 };
+  },
   /** A short press of Schieten: what the results screen of a world waits for (a tap on the touch prompt). */
   continueResults() { return game.running && game.scene().state === GS_RESULTS ? tapFire() : false; },
   /** See showHint. Returns whether the line was shown. */
@@ -1373,8 +1414,10 @@ window.addEventListener('keydown', (e) => {
   if (!game.running || typing(e)) return;
   if (e.code === 'Escape') escSeen = performance.now();          // this one did reach the page (see swallowedEscape)
   if (e.code === 'F5') { e.preventDefault(); if (!e.repeat) game.save({ manual: true }); return; }
-  // F9 loads the saved place, as in the JavaScript port. Never sent to the game: there it is the debug key for god mode.
-  if (e.code === 'F9') { e.preventDefault(); if (!e.repeat) game.reload(); return; }
+  // F8 loads the saved place (F9 did until 2.0.2, as in the JavaScript port: F9 is now the gear's, menu.js). Never sent to
+  // the game: there Ctrl+F8 is a debug key, and F9 the debug key for god mode.
+  if (e.code === 'F8') { e.preventDefault(); if (!e.repeat) game.reload(); return; }
+  if (e.code === 'F9') { e.preventDefault(); if (!e.repeat) settings.set('showGear', settings.get('showGear') === false); return; }
   if (cameraKeys.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) toggleCamera(); return; }
   const vk = VK[e.code];
   if (vk === undefined) return;
@@ -1382,7 +1425,7 @@ window.addEventListener('keydown', (e) => {
   if (!e.repeat) push(EV.KEYDOWN, vk, e.key.length === 1 ? e.key.charCodeAt(0) & 0xFF : vk === 0x0D ? 13 : vk === 0x1B ? 27 : vk === 0x08 ? 8 : 0);
 }, { capture: true });
 window.addEventListener('keyup', (e) => {
-  if (e.code === 'F5' || e.code === 'F9') return;          // the page's own keys: the game never saw them go down
+  if (e.code === 'F5' || e.code === 'F8' || e.code === 'F9') return;          // the page's own keys: the game never saw them go down
   const vk = VK[e.code]; if (game.running && vk !== undefined && !typing(e)) { push(EV.KEYUP, vk); e.preventDefault(); }
 }, { capture: true });
 // the canvas' own listeners: bound again when a new canvas element takes its place (startPainter)

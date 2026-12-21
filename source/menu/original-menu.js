@@ -15,6 +15,7 @@
 //   recovery,                   Meer opties: true when older saved places can be offered (recovery points)
 //   canStart, touchEnabled, controllerActive, levels: [{name}]
 // }
+import { art } from './art.js';
 export const DIFFICULTIES = Object.freeze([
   Object.freeze({ id: 0, label: 'Makkelijk', voice: 'mn_red02.wav' }),
   Object.freeze({ id: 1, label: 'Normaal', voice: 'mn_red03.wav' }),
@@ -36,7 +37,7 @@ const DESCRIPTIONS = {
 /** Original card resources 040N000S.png: 0 free idle, 1 free hover, 2 free selected, 3 chained idle, 4 chained hover. */
 export function chapterArtwork(index,{unlocked=false,hovered=false,selected=false,pressed=false}={}) {
   const state=unlocked?(pressed||selected?2:hovered?1:0):(hovered?4:3);
-  return `assets/menu/040${index}000${state}.png`;
+  return art(`assets/menu/040${index}000${state}.png`);
 }
 
 export class OriginalMenu {
@@ -79,7 +80,7 @@ export class OriginalMenu {
       const image=this.document.createElement('img');image.alt='';image.width=180;image.height=245;
       const caption=this.document.createElement('span');caption.textContent=label;
       let hovered=false;
-      const paint=()=>{image.src=`assets/menu/030${index}000${this.getState().difficulty===id?2:hovered?1:0}.png`;};
+      const paint=()=>{image.src=art(`assets/menu/030${index}000${this.getState().difficulty===id?2:hovered?1:0}.png`);};
       button.onpointerenter=button.onfocus=()=>{hovered=true;paint();};
       button.onpointerleave=button.onblur=()=>{hovered=false;paint();};
       button.onclick=()=>{
@@ -164,7 +165,7 @@ export class OriginalMenu {
       this.$('native-start-mode').textContent=this.flow==='quickplay'?'Snelspel':'Avontuur';
       this.$('native-start-level').textContent=state.levels[level].name;
       this.$('native-start-difficulty').textContent=DIFFICULTIES.find(d=>d.id===(continuing?state.savedDifficulty:state.difficulty))?.label||'Normaal';
-      this.$('native-start-picture').src=`assets/menu/100${level}0000.png`;
+      this.$('native-start-picture').src=art(`assets/menu/100${level}0000.png`);
       this.$('native-start-picture').alt=state.levels[level].name;
       this.$('native-start-score').textContent=String(continuing?state.savedScore||0:0);
       const note=continuing?state.resumeNote:'';
@@ -178,7 +179,7 @@ export class OriginalMenu {
         touch:{image:'assets/icons/kde-touchscreen.svg',label:'Aanraakscherm'},
       };
       const control=controls[device];
-      this.$('native-start-control-picture').src=control.image;
+      this.$('native-start-control-picture').src=art(control.image);
       this.$('native-start-control-picture').alt=control.label;
       this.$('native-start-control-label').textContent=control.label;
     }

@@ -45,7 +45,11 @@ live=$(ssh -o BatchMode=yes "$host" "sed -n 's/.*\"revision\": \"\\([0-9a-f]*\\)
 echo "== On the server: revision $live; this build: revision $rev${dry:+ (dry run)}"
 
 # --checksum: a rebuild gives every file a new time; only files whose content changed are sent
-opts=(-a --checksum --no-owner --no-group --chmod=D755,F644 --itemize-changes)
+# no -t (times): a file whose bytes did not change keeps its time on the server, and so its ETag and
+# Last-Modified; a browser's cached part of a movie stays good for If-Range (rehearsal of 2026-12-21: with -a every
+# file got the build's time and an open copy of intronl.webm was fetched whole again). A changed or new file gets
+# the time of the upload.
+opts=(-rlpD --checksum --no-owner --no-group --chmod=D755,F644 --itemize-changes)
 echo "== 1. Uploading everything but the page"
 rsync "${opts[@]}" ${dry:+"$dry"} --exclude /index.html --exclude /index.html.gz --exclude /build.json "$site/" "$host:$dest/" | grep -c '^[<>]f' | sed 's/^/   files sent or to send: /' || true
 echo "== 2. The page (the switch)"

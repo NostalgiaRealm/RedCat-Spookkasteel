@@ -7,7 +7,7 @@
 //   settings    render scale, anti-aliasing and resolution changed together and one after the other; a resized window
 //   lost        the WebGL context is taken away and comes back, twice: the game goes on, the picture is whole
 //               again, and no frame is drawn with the textures missing in between
-//   lostpaused  the same under a paused game: black while paused (a known gap), whole again when it goes on;
+//   lostpaused  the same under a paused game: whole again while it stays paused (one pass is let through), and when it goes on;
 //               and a context that stays away while the game is paused does not end it
 //   blind       a context that does not come back: the game ends as an error within seconds, and the next
 //               game gets a new canvas and draws
@@ -18,7 +18,7 @@
 //   stall       the render worker hangs for five seconds: the game goes on, the picture is back afterwards
 // The failures are made by changing a script on its way to the browser (the files are untouched);
 // a change that no longer finds its place in the script fails the check. Screenshots: tools/out/render-check/.
-// Needs Playwright, taken from PLAYWRIGHT_DIR (default: the A2 Racer 4 project's node_modules).
+// Needs Playwright: this project's node_modules (npm ci), or PLAYWRIGHT_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,8 +121,10 @@ const scenarios = {
     await h.page.goto(url + '?autostart=1&world=1'); await h.running(); await h.wait(6000);
     await h.page.evaluate(() => { window.RecompGame.setPaused(true); window.RecompGame.loseContext(500); });
     await h.wait(2500);
-    const p = await h.picture('1-paused');
-    console.log(`     paused after the context came back: ${p.lit}% lit (black until the game goes on: PLAN.md, known gaps)`);
+    await h.shows('1-paused', 'lostpaused: the picture is whole again while the game stays paused');
+    // (the game thread reports once a second while it runs, and not while it waits: a report in these 2.5 s means it went on)
+    const went = await h.page.evaluate(async () => { const a = window.RecompGame.stats; await new Promise((r) => setTimeout(r, 2500)); return window.RecompGame.stats !== a; });
+    check(!went && await h.page.evaluate(() => window.RecompGame.paused), 'lostpaused: and the game stays paused after that one pass');
     await h.page.evaluate(() => window.RecompGame.setPaused(false)); await h.wait(1000);
     await h.shows('2-on', 'lostpaused: the picture is whole a second after the game goes on');
     // a context that stays away for nine seconds under a paused game: nobody is looking, the game is kept

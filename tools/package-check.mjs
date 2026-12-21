@@ -13,7 +13,7 @@
 //      from the browser's cache; loading with and without the per-world lists, timed
 // What it does not check: nginx with that configuration file, a real network, a real browser.
 //   node tools/package-check.mjs [--site dist/site] [--latency 25] [--worlds 1,2,3,4,5] [--no-browser] [--out tools/out/package]
-// Needs Playwright, taken from PLAYWRIGHT_DIR (default: the A2 Racer 4 project's node_modules).
+// Needs Playwright: this project's node_modules (npm ci), or PLAYWRIGHT_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -86,9 +86,9 @@ const reached = new Set();
       queue.push(to);
     }
   }
-  check(entries.length >= 2 && missing.length === 0, `scripts: ${reached.size} reached from the page, all in the folder`, missing.slice(0, 5).join(' '));
+  check(entries.length >= 1 && missing.length === 0, `scripts: ${reached.size} reached from the page, all in the folder`, missing.slice(0, 5).join(' '));
   check(outside.length === 0, 'no script refers to a script outside its revision folder', outside.slice(0, 3).join('; '));
-  check([...reached].some((f) => f.endsWith('source/web/worker.js')) && [...reached].some((f) => f.endsWith('source/host/runtime.js')), 'the game thread and the host are among them');
+  check(['worker.js', 'render-worker.js', 'save-worker.js'].every((w) => [...reached].some((f) => f.endsWith('source/web/' + w))), 'the game thread, the render worker and the save worker are among them');
   const unused = plain.filter((f) => f.startsWith(APP + 'source/') && f.endsWith('.js') && !reached.has(f));
   if (unused.length) console.log('     note: scripts in the folder that nothing reaches: ' + unused.map((f) => f.slice(APP.length)).join(' '));
 }
@@ -102,7 +102,7 @@ const reached = new Set();
     const to = posix.normalize(posix.join(posix.dirname(sheet), m[1]));
     if (!exists(to)) missing.push(`${sheet.slice(APP.length)}: ${m[1]}`);
   }
-  check(sheets.length >= 4 && n > 20 && missing.length === 0, `style sheets: ${n} url() references in ${sheets.length} sheets point at files in the folder`, missing.slice(0, 4).join('; '));
+  check(sheets.length >= 1 && n > 20 && missing.length === 0, `style sheets: ${n} url() references in ${sheets.length} sheets point at files in the folder`, missing.slice(0, 4).join('; '));
 }
 
 { // asset paths written out in scripts and page; voices by their file names
@@ -128,6 +128,22 @@ const lists = JSON.parse(fs.readFileSync(path.join(SITE, APP, 'game/preload.json
   const unknown = named.filter((n) => !known.has(n));
   check(Object.keys(lists.worlds).length === 5 && unknown.length === 0, `preload.json: five worlds, every file it names is in files.json (${lists.common.length} common)`, unknown.slice(0, 3).join(' '));
   check(exists('data/Settings/PlayerDef.ini'), 'the template for a new player is there (data/Settings/PlayerDef.ini)');
+}
+{ // the packs (tools/packs.mjs) and the menu's artwork in one file (source/menu/art.js): each part is its file, byte for byte
+  const packs = JSON.parse(fs.readFileSync(path.join(SITE, APP, 'game/packs.json'), 'utf8')).packs;
+  const wrong = []; let parts = 0;
+  for (const [name, p] of Object.entries(packs)) {
+    const file = path.join(SITE, manifest.base, p.url);
+    if (!fs.existsSync(file) || fs.statSync(file).size !== p.size) { wrong.push(name + ' missing or not its size'); continue; }
+    const bytes = fs.readFileSync(file);
+    for (const [rel, at, size] of p.files) { parts++; if (!bytes.subarray(at, at + size).equals(fs.readFileSync(path.join(SITE, manifest.base, rel)))) wrong.push(`${name}: ${rel}`); }
+  }
+  const worlds = Object.keys(lists.worlds).every((w) => packs['w' + w]) && !!packs.common;
+  check(worlds && wrong.length === 0, `packs: ${Object.keys(packs).length} packs (common and one per world, plus the later sounds), their ${parts} parts are the files under ${manifest.base} byte for byte`, wrong.slice(0, 3).join(' '));
+  const art = JSON.parse(fs.readFileSync(path.join(SITE, APP, 'game/art.json'), 'utf8'));
+  const artBytes = exists(art.url) ? fs.readFileSync(path.join(SITE, art.url)) : Buffer.alloc(0);
+  const artWrong = art.files.filter(([name, at, size]) => !artBytes.subarray(at, at + size).equals(fs.readFileSync(path.join(SITE, 'assets/menu', name))));
+  check(artBytes.length === art.size && art.files.length > 100 && artWrong.length === 0, `the menu's ${art.files.length} pictures in ${art.url}, each its file byte for byte`, artWrong.slice(0, 3).map((f) => f[0]).join(' '));
 }
 
 { // .gz copies, and nothing that does not belong
@@ -171,7 +187,7 @@ const get = (port, p, headers = {}, method = 'GET') => new Promise((resolve, rej
   const etag = r.headers.etag;
   r = await get(s.port, wasm, { 'if-none-match': etag });
   check(r.status === 304, 'a copy that is still good: 304', String(r.status));
-  r = await get(s.port, PREFIX + APP + 'source/web/game.js', { 'accept-encoding': 'gzip' });
+  r = await get(s.port, PREFIX + APP + 'source/web/page.js', { 'accept-encoding': 'gzip' });
   check(r.status === 200 && /javascript/.test(r.headers['content-type']) && /immutable/.test(r.headers['cache-control']), 'a script: a JavaScript type, kept for good');
   r = await get(s.port, PREFIX + 'data/Levels/lvl00a.bsp', { 'accept-encoding': 'gzip' });
   check(r.status === 200 && r.headers['content-encoding'] === 'gzip' && /immutable/.test(r.headers['cache-control']) && isolated(r), `an original game file: .gz copy (${mb(r.body.length)}), kept for good`);
@@ -197,7 +213,7 @@ const get = (port, p, headers = {}, method = 'GET') => new Promise((resolve, rej
 // ================================================================================================
 if (has('no-browser')) { console.log(failed ? `\n${failed} check(s) FAILED` : '\nall checks passed (browser part skipped)'); process.exit(failed ? 1 : 0); }
 console.log(`\nheadless Chromium, ${LATENCY} ms before every answer`);
-const require = createRequire(path.join(process.env.PLAYWRIGHT_DIR || path.resolve(ROOT, '../../A2 Racer 4/node_modules'), 'x.js'));
+const require = createRequire(path.join(process.env.PLAYWRIGHT_DIR || [path.join(ROOT, 'node_modules'), path.resolve(ROOT, '../../A2 Racer 4/node_modules')].find((d) => fs.existsSync(path.join(d, 'playwright'))) || path.join(ROOT, 'node_modules'), 'x.js'));
 const { chromium } = require('playwright');
 const LAUNCH = ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const profiles = [];
@@ -206,7 +222,7 @@ const open = async (profile) => {
   const context = await chromium.launchPersistentContext(profile, { headless: true, args: LAUNCH, viewport: { width: 1280, height: 960 } });
   const page = context.pages()[0] || await context.newPage();
   const seen = { bad: [], outside: [], errors: [] };
-  page.on('response', (r) => { const u = new URL(r.url()); if (!u.pathname.startsWith(PREFIX)) seen.outside.push(r.url()); else if (r.status() >= 400) seen.bad.push(`${r.status()} ${u.pathname.slice(PREFIX.length)}`); });
+  page.on('response', (r) => { const u = new URL(r.url()); if (u.protocol === 'blob:' || u.protocol === 'data:') return; /* made by the page itself (menu/art.js: the menu art pack's pictures) */ if (!u.pathname.startsWith(PREFIX)) seen.outside.push(r.url()); else if (r.status() >= 400) seen.bad.push(`${r.status()} ${u.pathname.slice(PREFIX.length)}`); });
   page.on('requestfailed', (r) => seen.bad.push(`failed ${r.url()}`));
   context.on('weberror', (e) => seen.errors.push(String(e.error())));
   page.on('pageerror', (e) => seen.errors.push(e.message));
@@ -240,7 +256,8 @@ const timing = {};
   check(info.images.length === 0, 'no picture of the page failed to load', info.images.join(' '));
   check(info.classic, 'no link to an old version, as none is served next to this package here');
   const scripts = site.log.filter((r) => /\.js$/.test(r.path));
-  check(scripts.length > 20 && scripts.every((r) => r.path.startsWith(APP)), `the page's ${scripts.length} scripts come from the revision folder`);
+  // since 2.0.3 the menu loads one bundle (source/web/page.js; the workers come with the game), not some 25 modules (docs/hosting.md)
+  check(scripts.length >= 1 && scripts.length <= 6 && scripts.every((r) => r.path.startsWith(APP)), `the page's ${scripts.length} scripts come from the revision folder`, scripts.map((r) => r.path.split('/').pop()).join(' '));
   await t.context.close();
 }
 
@@ -253,13 +270,13 @@ for (const world of WORLDS) {
   const after = await settle(t, 12000);
   await t.page.screenshot({ path: path.join(OUT, `world${world}.png`) });
   const before = dataRequests(site.log.slice(0, atRun), mark), during = dataRequests(site.log, atRun);
-  const wanted = lists.common.length + lists.worlds[world].start.length;
+  const wanted = 2;          // the packs common and w<world>
   check(first.isolated && !first.crash && after.running && !after.crash && after.stats && after.stats.fps > 0, `world ${world}: runs (${after.stats ? after.stats.fps + ' fps in software rendering' : 'no frames'}), ${(first.ms / 1000).toFixed(1)} s from opening the address to the running game`, first.crash || after.crash || '');
-  check(before.length >= wanted && before.every((r) => r.status === 200), `world ${world}: its ${wanted} start files were fetched together before the game thread started (${before.length} requests, ${before.filter((r) => r.encoding === 'gzip').length} as .gz)`);
-  const waited = during.length - 0;
-  const laterNames = new Set(lists.worlds[world].later.map((n) => 'data/' + n));
-  const byGame = during.filter((r) => !laterNames.has(r.path));
-  check(byGame.length <= 12, `world ${world}: in its first 12 s the game thread itself had to wait for ${byGame.length} file(s); ${waited - byGame.length} of the ${laterNames.size} later files were fetched in the background meanwhile`, byGame.slice(0, 4).map((r) => r.path.slice(5)).join(' '));
+  const packed = before.filter((r) => r.path.startsWith('data/packs/'));
+  check(packed.length === wanted && packed.some((r) => r.path.startsWith('data/packs/common.')) && packed.some((r) => r.path.startsWith(`data/packs/w${world}.`)) && before.every((r) => r.status === 200), `world ${world}: its start files came in ${packed.length} packs before the game thread started (${before.length} game-file requests, ${before.filter((r) => r.encoding === 'gzip').length} as .gz)`);
+  const later = during.filter((r) => r.path.startsWith(`data/packs/w${world}-later.`));
+  const byGame = during.filter((r) => !r.path.startsWith(`data/packs/w${world}-later.`));
+  check(byGame.length <= 3, `world ${world}: in its first 12 s the game thread itself had to wait for ${byGame.length} request(s); the later sounds came in the background (${later.length} request)`, byGame.slice(0, 4).map((r) => r.path.slice(5)).join(' '));
   const bad = t.seen.bad.filter((b) => b !== '404 classic/index.html');
   check(bad.length === 0 && t.seen.outside.length === 0, `world ${world}: nothing missing, nothing outside the prefix`, [...bad, ...t.seen.outside].slice(0, 4).join(' | '));
   timing[world] = { first: first.ms };
@@ -283,18 +300,17 @@ await site.close();
 
 { // a server that refuses requests for a moment (503): asked again, nothing lost
   const world = WORLDS[0];
-  const wanted = lists.common.length + lists.worlds[world].start.length;
   let flaky = await serveSite({ root: SITE, port: 0, prefix: PREFIX, latency: LATENCY, refuseOnce: /^data\// });
   let t = await open(newProfile());
   let r = await startWorld(t, flaky.url, world);
   let after = await settle(t, 6000);
   const refusedN = flaky.log.filter((x) => x.status === 503).length;
-  check(!r.crash && after.running && !after.crash && after.stats && after.stats.fetches >= wanted - 5 && refusedN >= wanted, `every game file refused once (${refusedN} answers 503): the start files are asked for again and world ${world} runs, ${(r.ms / 1000).toFixed(1)} s`, r.crash || after.crash || `fetches ${after.stats && after.stats.fetches}`);
+  check(!r.crash && after.running && !after.crash && after.stats && after.stats.fetches >= 2 && refusedN >= 2, `every game file refused once (${refusedN} answers 503): the packs are asked for again and world ${world} runs, ${(r.ms / 1000).toFixed(1)} s`, r.crash || after.crash || `fetches ${after.stats && after.stats.fetches}`);
   await t.context.close(); await flaky.close();
-  flaky = await serveSite({ root: SITE, port: 0, prefix: PREFIX, without: 'preload.json', refuseOnce: /^data\/(Levels|Settings)\// });
+  flaky = await serveSite({ root: SITE, port: 0, prefix: PREFIX, without: ['preload.json', 'packs.json'], refuseOnce: /^data\/(Levels|Settings)\// });
   t = await open(newProfile());
   r = await startWorld(t, flaky.url, world);
-  await t.page.waitForFunction((n) => window.__crash || (window.RecompGame.stats && window.RecompGame.stats.fetches >= n), wanted - 5, { timeout: 120000, polling: 250 }).catch(() => {});
+  await t.page.waitForFunction((n) => window.__crash || (window.RecompGame.stats && window.RecompGame.stats.fetches >= n), lists.common.length + lists.worlds[world].start.length - 5, { timeout: 120000, polling: 250 }).catch(() => {});
   after = await settle(t, 2000);
   const again = flaky.log.filter((x) => x.status === 503).length;
   check(!r.crash && after.running && !after.crash && again >= 3, `files the waiting game thread asks for itself, refused once (${again} answers 503): asked again, the game goes on`, r.crash || after.crash || '');
@@ -302,7 +318,7 @@ await site.close();
 }
 
 { // the same package without the per-world lists: every file on its first use, as before the lists existed
-  const bare = await serveSite({ root: SITE, port: 0, prefix: PREFIX, latency: LATENCY, without: 'preload.json' });
+  const bare = await serveSite({ root: SITE, port: 0, prefix: PREFIX, latency: LATENCY, without: ['preload.json', 'packs.json'] });
   const t = await open(newProfile());
   const world = WORLDS[0];
   const r = await startWorld(t, bare.url, world);
@@ -315,8 +331,8 @@ await site.close();
   const loaded = r.ms + (Date.now() - t0);
   const n = dataRequests(bare.log).length;
   timing.without = { world, running: r.ms, loaded: reached ? loaded : null, requests: n };
-  console.log(`     for comparison, world ${world} without the lists: the waiting game thread fetched ${n} files one after the other${reached ? `, the last of its start files after ${(loaded / 1000).toFixed(1)} s` : ' and was not done after 3 minutes'}; with the lists they were all there after ${(timing[world].first / 1000).toFixed(1)} s`);
-  check(!r.crash, 'without preload.json the game still starts (every file on its first use)', r.crash || '');
+  console.log(`     for comparison, world ${world} without the lists and packs: the waiting game thread fetched ${n} files one after the other${reached ? `, the last of its start files after ${(loaded / 1000).toFixed(1)} s` : ' and was not done after 3 minutes'}; with the packs they were all there after ${(timing[world].first / 1000).toFixed(1)} s`);
+  check(!r.crash, 'without preload.json and packs.json the game still starts (every file on its first use)', r.crash || '');
   await t.context.close();
   await bare.close();
 }

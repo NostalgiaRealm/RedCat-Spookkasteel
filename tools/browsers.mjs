@@ -38,7 +38,7 @@
 //   - no CDP either.
 // Firefox and WebKit: Esc on a page in full screen leaves full screen and does not reach the page,
 // as in a real browser (Playwright's Chromium hands the key to the page): escThroughFullscreen(page).
-// Needs Playwright, taken from PLAYWRIGHT_DIR (default: the A2 Racer 4 project's node_modules).
+// Needs Playwright: this project's node_modules (npm ci), or PLAYWRIGHT_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -46,7 +46,7 @@ import { fileURLToPath } from 'node:url';
 export { DEV_PORT, DEV_URL } from './dev-port.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const require = createRequire(path.join(process.env.PLAYWRIGHT_DIR || path.resolve(ROOT, '../../A2 Racer 4/node_modules'), 'x.js'));
+const require = createRequire(path.join(process.env.PLAYWRIGHT_DIR || [path.join(ROOT, 'node_modules'), path.resolve(ROOT, '../../A2 Racer 4/node_modules')].find((d) => fs.existsSync(path.join(d, 'playwright'))) || path.join(ROOT, 'node_modules'), 'x.js'));
 const ENGINES = ['chromium', 'firefox', 'webkit'];
 const at = process.argv.indexOf('--browser');
 export const engine = at < 0 ? 'chromium' : process.argv[at + 1];

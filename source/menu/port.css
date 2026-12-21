@@ -82,6 +82,7 @@
 #menu-gear svg { width: 22px; height: 22px; display: block; }
 #menu-gear:hover, #menu-gear:focus-visible { opacity: 1; }
 html.game-running #menu-gear { display: grid; }
+html.game-running.gear-hidden #menu-gear { display: none; }          /* F9 (menu.js showGear) */
 @media (pointer: coarse) { #menu-gear { width: 44px; height: 44px; } }
 /* a screen held upright, the game's own menu on screen: the gear lay over the end of Spelbesturing's second column
    ("Spatie,MuisknopRechts"); above the picture there is room (--pic-top: public/index.html) */

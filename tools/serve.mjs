@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEV_PORT } from './dev-port.mjs';
 import { input } from './inputs.mjs';
+import { makePacks } from './packs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGINALS = process.env.RC_ORIGINALS || input('RC_ORIGINAL_DECOMPILED/originals');
@@ -26,9 +27,24 @@ const port = Number(opt('port', DEV_PORT));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png', '.svg': 'image/svg+xml', '.wav': 'audio/wav', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webm': 'video/webm', '.mp4': 'video/mp4' };
 const MOUNTS = [['/classic/', CLASSIC], ['/data/', ORIGINALS], ['/assets/', MENU_ASSETS], ['/source/', path.join(ROOT, 'source')], ['/', path.join(ROOT, 'public')]];
 
+// The packs (tools/packs.mjs), made in memory from the lists in public/game: game/packs.json and data/packs/*.
+const packed = (() => {
+  try { return makePacks(JSON.parse(fs.readFileSync(path.join(ROOT, 'public/game/preload.json'), 'utf8')), JSON.parse(fs.readFileSync(path.join(ROOT, 'public/game/files.json'), 'utf8')), ORIGINALS); } catch (e) { console.warn('no packs: ' + e.message); return null; }
+})();
+const inMemory = new Map(packed ? [['/game/packs.json', Buffer.from(JSON.stringify(packed.index))], ...packed.packs.map(({ rel, bytes }) => ['/data/' + rel, bytes])] : []);
+// The menu's artwork is packed by tools/package.mjs only: here its list says "none" (source/menu/art.js), and every picture
+// comes by itself, without a 404 that the checks would count as an error of the page.
+inMemory.set('/game/art.json', Buffer.from('null'));
+
 http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p.endsWith('/')) p += 'index.html';
+  if (inMemory.has(p)) {
+    const body = inMemory.get(p);
+    res.writeHead(200, { 'Content-Type': p.endsWith('.json') ? 'application/json' : 'application/octet-stream', 'Content-Length': body.length, 'Cache-Control': 'no-cache', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
   const mount = MOUNTS.find(([prefix]) => p.startsWith(prefix));
   const file = path.join(mount[1], p.slice(mount[0].length));
   if (!file.startsWith(mount[1])) { res.writeHead(403); res.end(); return; }

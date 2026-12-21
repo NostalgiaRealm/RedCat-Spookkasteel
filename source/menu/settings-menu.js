@@ -27,6 +27,8 @@ const QUALITY = { low: { scale: 50, icon: '06160000', label: 'Laag', voice: 'mn_
 import { hasLegacyData, classicAddress } from '../web/legacy-import.js';
 import { phone } from '../web/device.js';
 import { KeyMenu } from './key-menu.js';
+import { art } from './art.js';
+import { scaleStep } from '../web/settings.js';
 import { gamepad } from '../web/gamepad.js';
 
 export class SettingsMenu {
@@ -53,6 +55,7 @@ export class SettingsMenu {
     // Besturing: the port's own help page (port-help.js), in the Help viewer
     $('open-port-help').addEventListener('click', () => this.help('port-controls'));
     $('msaa').addEventListener('change', () => this.refreshMsaa());
+    window.addEventListener('recomp-stats', () => { if (this.dialog.open) this.refreshEffective(); });
     // The render scale and anti-aliasing can be lowered by the game itself (under 30 frames a second, game.js `quality`): a
     // form that is open shows the new values, so that OK does not write the old ones back.
     this.settings.onChange((key, value) => { if (!this.dialog.open) return; if (key === 'renderScale') { $('render-scale').value = value; $('render-scale').dispatchEvent(new Event('input', { bubbles: true })); } else if (key === 'msaa') { $('msaa').value = String(value); this.refreshMsaa(); } });
@@ -62,7 +65,7 @@ export class SettingsMenu {
     const pad = () => { $('controller-status').textContent = !gamepad.available ? 'Controller niet beschikbaar. Gebruik in een browser HTTPS of localhost.' : gamepad.connected ? `Controller: ${gamepad.id}` : 'Controller: sluit een controller aan en druk op een knop.'; };
     window.addEventListener('recomp-gamepad', pad); pad(); this.padStatus = pad;
     $('settings-stop-game').addEventListener('click', () => { this.close(); this.onStopGame(); });
-    // over a running game: back to the saved place (the same as F9), or to an older one
+    // over a running game: back to the saved place (the same as F8), or to an older one
     $('settings-load-save').addEventListener('click', () => { this.close(); this.onLoadSave(); });
     $('settings-recovery').addEventListener('click', () => { if (this.onRecovery) this.onRecovery(); });
     for (const b of this.dialog.querySelectorAll('[data-settings-action]')) {
@@ -181,6 +184,8 @@ export class SettingsMenu {
     if (!canFull) $('fullscreen-note').textContent = 'Deze browser kan een pagina niet op het volledige scherm tonen.';
     $('subtitle-box').checked = s.get('subtitleBox') !== false;
     $('show-fps').checked = !!s.get('showFps');
+    $('show-gear').checked = s.get('showGear') !== false;
+    this.refreshEffective();
     $('volume').value = s.get('volume');
     this.opening++;
     this.opened = inGame ? null : this.volumes.get();
@@ -239,15 +244,23 @@ export class SettingsMenu {
     else this.dialog.querySelector(`[data-settings-page="${page}"] :is(select, input, button):not(:disabled)`).focus({ preventScroll: true });
   }
 
+  /** What the game draws with now (the renderer may take less than asked: game.renderInfo), while a game runs. */
+  refreshEffective() {
+    const el = this.$('render-effective'), info = this.game.renderInfo ? this.game.renderInfo() : null;
+    el.hidden = !info;
+    if (!info) return;
+    const scale = Math.round(info.scale * 100) / 100;
+    el.textContent = `Nu getekend: ${info.width} × ${info.height} pixels, ${scale.toLocaleString('nl-NL')}× de resolutie, ${info.samples ? 'MSAA ' + info.samples + '×' : 'zonder MSAA'}.` + (info.reduced ? ' Dat is minder dan gevraagd: meer kan dit apparaat niet tekenen.' : '');
+  }
   /** Labels that follow the draft values. */
   refreshDraft() {
     const $ = this.$, scale = Number($('render-scale').value);
     const key = scale <= 50 ? 'low' : scale <= 75 ? 'normal' : 'high', q = QUALITY[key];
-    $('render-scale-value').textContent = scale + '%';
+    $('render-scale-value').textContent = (scale / 100).toLocaleString('nl-NL') + '×';
     $('fov-value').textContent = $('fov').value + '°' + (Number($('fov').value) === 54 ? ' (origineel)' : '');
     $('look-speed-value').textContent = Number($('look-speed').value).toFixed(2).replace('.', ',');
     $('volume-value').textContent = $('volume').value + '%';
-    $('native-quality-icon').src = `assets/menu/${q.icon}.png`; $('native-quality-value').textContent = q.label;
+    $('native-quality-icon').src = art(`assets/menu/${q.icon}.png`); $('native-quality-value').textContent = q.label;
     for (const b of $('native-quality').querySelectorAll('[data-quality]')) b.setAttribute('aria-pressed', String(b.dataset.quality === key));
   }
   /**
@@ -297,7 +310,8 @@ export class SettingsMenu {
     }
     this.audio.say(['rcmn1.wav']);
     s.set('resolution', $('resolution').value);
-    s.set('renderScale', Math.max(25, Math.min(200, Number($('render-scale').value) || 100)));
+    s.set('renderScale', scaleStep($('render-scale').value));
+    s.set('showGear', $('show-gear').checked);
     s.set('msaa', Number($('msaa').value));
     s.set('widescreen', $('widescreen').checked);
     s.set('touch', $('touch-controls-setting').value);

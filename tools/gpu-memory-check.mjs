@@ -26,7 +26,7 @@
 // photographed again (<name>-turned.png); a black or standing picture fails. The page takes a
 // save state every minute, which shows as one slow second and a passing rise of the page's memory.
 // The series is in <name>.json.
-// Needs Playwright, taken from PLAYWRIGHT_DIR (default: the A2 Racer 4 project's node_modules).
+// Needs Playwright: this project's node_modules (npm ci), or PLAYWRIGHT_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

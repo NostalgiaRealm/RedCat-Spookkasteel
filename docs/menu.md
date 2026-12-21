@@ -172,7 +172,7 @@ ends (Snelspel, Avontuur, Avontuur with a crash after the last world).
   saved game in the same way; the original closes the cards again with a new adventure.
 
 `game.saveInfo()` only knows the saved place of an adventure. A Snelspel keeps its state under a
-key of its own (`game.js`), which serves F5 and F9 in that Snelspel and is deleted when it ends;
+key of its own (`game.js`), which serves F5 and F8 in that Snelspel and is deleted when it ends;
 the menu never continues one, and deletes what a closed tab left behind when the page loads
 (`game.forgetSnelspel()`).
 
@@ -194,13 +194,13 @@ the file is. Buttons, question and status lines are the JavaScript port's.
 
 Not carried over from the old port: reloading a second browser tab that has the same player open.
 
-## Saved places: F5, F9, the settings over a game, recovery points
+## Saved places: F5, F8, the settings over a game, recovery points
 
 | | |
 |---|---|
 | When the port saves | Every minute of a game (every three on a phone), F5, when the adventure goes to its next world, when the page is hidden, and Spel stoppen. Never while RedCat has no health and never from a game that is ending (`intentional-differences.md`); F5 then says "Je avontuur is niet opgeslagen. Dat gebeurt zodra RedCat terug is." |
-| F9 | `game.reload()`: the game that runs makes way for its saved place, with the loading screen in between (`recomp-restart`). Without one: "Er is nog geen opgeslagen plek om te laden." F9 never reaches the game (there it is a debug key) |
-| Settings over a game (F10, gear) | **Opgeslagen plek laden** (the same as F9; switched off without a saved place, its tooltip says from when the place is), **Eerder avontuur laden** (in an adventure, with the setting Herstelpunten on: the same dialog as on Startinfo; a choice → `game.reload({ recovery: id })`, and the status line says "Avontuur van ongeveer 7 minuten geleden geladen."), **Spel stoppen** |
+| F8 | `game.reload()` (F9 up to 2.0.2; F9 now hides and shows the gear): the game that runs makes way for its saved place, with the loading screen in between (`recomp-restart`). Without one: "Er is nog geen opgeslagen plek om te laden." F9 never reaches the game (there it is a debug key) |
+| Settings over a game (F10, gear) | **Opgeslagen plek laden** (the same as F8; switched off without a saved place, its tooltip says from when the place is), **Eerder avontuur laden** (in an adventure, with the setting Herstelpunten on: the same dialog as on Startinfo; a choice → `game.reload({ recovery: id })`, and the status line says "Avontuur van ongeveer 7 minuten geleden geladen."), **Spel stoppen** |
 | Sound fixes | Settings **Zachter torenvuur** and **Muziek loopt door** (Meer instellingen), both on; off is the original's sound. They are flags of `source/host/fixes.js` and take effect in a running game at OK (`SET.FIX`). Cheats → Vrij vliegen says that flying costs no health and ends at a free place; when the game could not land, the status line says "Er is nu geen vrije plek om veilig te landen. Vrij vliegen blijft aan." and the box is ticked again, and when it moved RedCat "Vrij vliegen uit. Je bent terug op een veilige plek." (the JavaScript port's wording) |
 | Recovery points | Setting **Herstelpunten** (Meer instellingen), on for a desktop, off for a phone or tablet. Rule, ages and storage budget: `source/web/recovery.js` and `intentional-differences.md`. Loading one makes it the saved place; the others stay, so another can still be tried. Texts of the dialog from the JavaScript port ("Zit je vast? Ga terug naar ongeveer 2, 5 of 10 minuten speeltijd geleden. Pauzes tellen niet mee. …") |
 
@@ -349,7 +349,7 @@ losgekoppeld" until a button, a key or a tap says go on.
 - Highscores: the running adventures come from the player files each time; finished ones are in
   a stored table with the original's insertion rule.
 - A Snelspel keeps its save state apart from the adventure's and loses it when it ends.
-- No pause menu of the port: F9 and the buttons in the settings over a game load a saved place.
+- No pause menu of the port: F8 and the buttons in the settings over a game load a saved place.
 - After a game the Hoofdmenu comes back with the choice that was played, as in the original.
 - Added: Spel stoppen in the in-game settings; Onsterfelijk and the original's cheat page.
 

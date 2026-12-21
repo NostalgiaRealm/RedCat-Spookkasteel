@@ -9,8 +9,8 @@
 // suite: it prints what it checked and the screenshots are meant to be looked at. The server
 // must be running:
 //   node tools/serve.mjs
-//   node tools/menu-check.mjs [--url http://127.0.0.1:4221/] [--browser chromium|firefox|webkit] [--out tools/out/menu] [--only desktop,phone,portrait,isolation,gesture,tabs | tower] [--game-wait 15000] [--gpu]
-// Needs Playwright, taken from PLAYWRIGHT_DIR (default: the A2 Racer 4 project's node_modules).
+//   node tools/menu-check.mjs [--url http://127.0.0.1:4221/] [--browser chromium|firefox|webkit] [--out tools/out/menu] [--only desktop,phone,portrait,isolation,gesture,tabs | tower | stopnested] [--game-wait 15000] [--gpu]
+// Needs Playwright: this project's node_modules (npm ci), or PLAYWRIGHT_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -832,6 +832,29 @@ if (only.includes('tabs')) {
     const after = await list(C), volume = await C.evaluate(() => /^MusicVolume=(.*)$/m.exec(window.RecompGame.players.text(1))[1]);
     check(after === '1:Anna:w3 2:Bob:w1' && Number(volume) === 70, `${events ? '' : 'without the event: '}a write of the first tab changes its own value only: the second player and the progress are still there`, `${after}, MusicVolume ${volume}`);
     await context.close();
+  }
+}
+if (only.includes('stopnested')) {
+  // "Spel stoppen" while the game is inside one of its own loops (its Esc menu, its pause): those loops do not take the
+  // close request, and until 2026-12-21 the game went on there and never ended. Now the page ends it (game.js stop()).
+  console.log('--- Spel stoppen inside the game\'s own menu and pause');
+  for (const [key, what] of [['Escape', 'its Esc menu'], ['KeyP', 'its pause']]) {
+    const t = await open('stopnested', { viewport: { width: 1280, height: 960 } });
+    const logs = []; t.page.on('console', (m) => logs.push(m.text()));
+    await t.page.goto(url + '?autostart=1&world=1&quick=1');
+    await t.page.waitForFunction(() => window.RecompGame && window.RecompGame.running && window.RecompGame.stats && window.RecompGame.stats.control, null, { timeout: gameWait * 12 });
+    await t.page.waitForTimeout(2000);
+    await t.page.keyboard.down(key); await t.page.waitForTimeout(150); await t.page.keyboard.up(key);   // (the game reads the keys' state: a held key)
+    let nested = false;
+    for (let k = 0; k < 20 && !nested; k++) { await t.page.waitForTimeout(250); nested = await t.page.evaluate(() => window.RecompGame.scene().nested); }
+    await t.act('#menu-gear');
+    await t.visible('#settings[open] #settings-stop-game');
+    const t0 = Date.now();
+    await t.act('#settings-stop-game');
+    const ended = await t.page.waitForFunction(() => !window.RecompGame.running && window.__menu.mode === 'menu' && !document.getElementById('menu').hidden, null, { timeout: 30000 }).then(() => true, () => false);
+    check(nested && ended, `inside ${what}: Spel stoppen ends the game and the menu is back`, JSON.stringify({ nested, ended, seconds: (Date.now() - t0) / 1000, byPage: logs.some((l) => l.includes('[stop]')) }));
+    t.report();
+    await t.context.close();
   }
 }
 await browser.close();

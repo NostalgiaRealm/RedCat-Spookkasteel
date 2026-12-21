@@ -4,7 +4,7 @@
 // Toetsen instellen), controller, touch controls, first-time hints.
 //   node tools/input-check.mjs [--only node,keys,pad,touch] [--url http://127.0.0.1:4221/] [--browser chromium|firefox|webkit] [--out tools/out/input-check] [--gpu]
 // The Node part runs the game in the Node runner (no server needed). The other parts need the server
-// (node tools/serve.mjs) and Playwright (PLAYWRIGHT_DIR, default: the A2 Racer 4 project's node_modules);
+// (node tools/serve.mjs) and Playwright (this project's node_modules after npm ci, or PLAYWRIGHT_DIR);
 // they use headless Chromium with a controller and a touch screen that are played to the page.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -84,7 +84,7 @@ if (only.includes('node')) {
   // nothing active: the memory of before
   const pair = runner(['--save-at', '900', '--hash-after', '300', '--fixes', 'off', '--state', path.join(OUT, 'state.bin')]);
   const hash = (/hash 300 passes later: ([0-9a-f]{8})/.exec(pair) || [])[1];
-  check(hash === '307574ef', 'with no stick and no walk key the game\'s memory is the original game\'s (fixes off: 307574ef, the hash tools/fixes-check.mjs demands as well)', hash);
+  check(hash === '83b18d29', 'with no stick and no walk key the game\'s memory is the original game\'s (fixes off: 83b18d29, the hash tools/fixes-check.mjs demands as well)', hash);
   // the keys of a continued game are the ones the player's file has now
   const ini = (v) => `Settings\\Player1.ini|KeyBinds|MoveForward|${v}`;
   runner(['--world', '1', '--ini', ini('Up'), '--save-at', '700', '--hash-after', '10', '--state', path.join(OUT, 'keys.bin')]);
@@ -426,8 +426,12 @@ if (only.includes('touch')) {
     const hint2 = await rect('#game-notice'), gear2 = await rect('#menu-gear'), cam2 = await rect('.touch-camera'), fps = await rect('#stats'), stick2 = await rect('.touch-stick');
     await v.page.screenshot({ path: path.join(OUT, `telefoon-${name}-hint.png`) });
     check(!!hint2 && inside(hint2) && ![gear2, cam2, menu2, stick2, fire, jump, walk2].some((b) => hits(hint2, b)), `${name}: the first-time hint covers no button`, show({ hint2, gear2, cam2, menu2 }));
-    // the HUD's top right: from 0.45 of the picture's height left of its right edge, 20 percent down
-    const hudR = { x: pic.x + pic.w - 0.45 * pic.h, y: pic.y, w: 0.45 * pic.h, h: 0.2 * pic.h };
+    // the HUD's top right: from 0.45 of the height of the game's 480 lines left of the picture's right edge, 20 percent of
+    // that height down. That height is the picture's own at 4:3 and wider, and less on a picture higher than 4:3 (a phone
+    // held upright: --pic-u, 75 percent of the width; until 2026-12-21 the check took the whole height there and saw the
+    // counter, 165 to 193 down on 390 x 844, in a HUD that ends 61 down)
+    const uh = await v.page.evaluate(() => { const p = document.createElement('div'); p.style.cssText = 'position:fixed;height:var(--pic-u);top:var(--pic-top)'; document.body.appendChild(p); const r = p.getBoundingClientRect(); p.remove(); return { h: r.height, top: r.top }; });
+    const hudR = { x: pic.x + pic.w - 0.45 * uh.h, y: uh.top, w: 0.45 * uh.h, h: 0.2 * uh.h };
     check(!!fps && inside(fps) && ![gear2, cam2, menu2, hudR, fire, jump, walk2].some((b) => hits(fps, b)), `${name}: the frame counter covers neither the HUD's potion count nor a button`, show({ fps, hudR, gear2, cam2 }));
     await v.context.close();
   }

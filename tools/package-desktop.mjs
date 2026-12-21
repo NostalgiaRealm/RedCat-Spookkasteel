@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { input } from './inputs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TOOLS = path.resolve(process.env.REDCAT_DESKTOP_TOOLS || path.join(ROOT, '../RCSPOOK_NEW/node_modules'));
+const TOOLS = path.resolve(process.env.REDCAT_DESKTOP_TOOLS || [path.join(ROOT, 'node_modules'), path.join(ROOT, '../RCSPOOK_NEW/node_modules')].find((d) => fs.existsSync(path.join(d, 'electron-builder/package.json'))) || path.join(ROOT, 'node_modules'));
 const ICONS = path.join(process.env.RC_MENU_ASSETS || input('assets'), 'icons');
 const args = process.argv.slice(2);
 const opt = (n, d) => { const k = args.indexOf('--' + n); return k >= 0 ? args[k + 1] : d; };
@@ -85,7 +85,7 @@ const copyTree = (from, to, skip = () => false) => {
     else if (e.isFile() && !skip(e.name)) { fs.copyFileSync(a, b, fs.constants.COPYFILE_FICLONE); files++; bytes += fs.statSync(b).size; }
   }
 };
-copyTree(siteFrom, path.join(STAGE, 'site'), (name) => name.endsWith('.gz'));          // the .gz copies are for a web server
+copyTree(siteFrom, path.join(STAGE, 'site'), (name) => name.endsWith('.gz') || name.endsWith('.pack') || name === 'packs.json' || name === 'art.json');          // the .gz copies and the packs (tools/packs.mjs) are for a web server
 copyTree(path.join(ROOT, 'electron'), path.join(STAGE, 'electron'));
 fs.mkdirSync(path.join(STAGE, 'assets/icons'), { recursive: true });
 for (const name of ['redcat.png', 'redcat.ico', 'redcat.icns']) {

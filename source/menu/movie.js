@@ -13,6 +13,7 @@
 // around it, the pointer hidden. A browser may refuse sound before the first click or key
 // press; then the black screen stays (the original's first screen is the black TfrmMain) with one
 // line of text, and the first click, tap or key press starts the movie: it is never played muted.
+import { hostLimited, gateOpen } from '../web/fetch-gate.js';
 const MOVIES = { davilex: 'assets/media/davilex', intronl: 'assets/media/intronl', outronl: 'assets/media/outronl' };
 
 export class MoviePlayer {
@@ -53,8 +54,14 @@ export class MoviePlayer {
       v.volume = Math.max(0, Math.min(1, this.volume()));
       v.onended = done;
       // "intro not found": the original goes on without the movie
-      v.onerror = () => { console.warn(`[menu] het filmpje ${name} kan niet worden afgespeeld`); done(); };
-      v.src = `${MOVIES[name]}.${v.canPlayType('video/webm; codecs="vp9, opus"') ? 'webm' : 'mp4'}`;
+      // A server that refuses for a moment (fetch-gate.js) is waited for, and the movie asked for once more.
+      let again = true;
+      const src = `${MOVIES[name]}.${v.canPlayType('video/webm; codecs="vp9, opus"') ? 'webm' : 'mp4'}`;
+      v.onerror = () => {
+        if (again && hostLimited()) { again = false; gateOpen().then(() => { if (serial === this.serial) { v.src = src; this.start(); } }); return; }
+        console.warn(`[menu] het filmpje ${name} kan niet worden afgespeeld`); done();
+      };
+      v.src = src;
       this.start();
     });
   }

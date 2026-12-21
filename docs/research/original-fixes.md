@@ -476,12 +476,24 @@ here.
   peaks at 68 MB of the heap's 159. When the module is next rebuilt for another reason, 4096 pages
   (256 MB) would cost only address space; the VirtualAlloc pages are counted down from the end of
   memory, so every state is lost by it anyway.
-- Every DirectSound buffer object takes 16 bytes of the host's low area (0x20000 to 0xF0000, of
-  which the handle table has 512 KB) and that is never given back: about 42 objects per load of a
+- Every DirectSound buffer object took 16 bytes of the host's low area (0x20000 to 0xF0000, of
+  which the handle table has 512 KB) that were never given back: about 42 objects per load of a
   world (measured) and one per sound that is played while it still plays (read from `dsound.js`,
-  not counted in play). 320 KB were left after five worlds (20,000 objects); the game ends with
-  "low area full" when they are gone. Not changed here: giving
-  the 16 bytes back changes where every later object lands, and so both hashes of the README pair.
+  not counted in play); 320 KB were left after five worlds (20,000 objects), and the game would
+  end with "low area full" when they were gone. **Fixed 2026-12-21**: a released object's 16 bytes
+  are zeroed and taken by the next object (`machine.js` `releaseObject`, `freeObjects`; the free
+  list is part of a state's `machine` part, and a state without it, from 2.0.2 or before, starts
+  with an empty list). This moves where later objects land, so the README pair changed from
+  `8f54e89b` / `307574ef` to `3cf0acad` / `83b18d29` (save and restore still agree).
+
+Per change of world, measured 2026-12-21 with `--mem-callers` (worlds 1 to 3, 200 passes each),
+what the world before still holds one world later (1.14 MB from world 2 in world 3):
+49 blocks (0.57 MB) allocated under `FUN_005b72f0` (Genesis3D's body/actor loader, its per-index
+bitmaps; return address 0x5B745E), 6 blocks (0.38 MB) under 0x5C117D (`FUN_005c1140`) and 3
+(0.19 MB) under 0x50C6FA (`FUN_0050c300`, `CAdamBitmap`). Who should free them (a reference
+count kept by the world, or a destroy the game never calls) was not looked for. Left open:
+at this rate the heap's 159 MB hold over eighty more changes after a whole adventure, and a
+relaunch or a continued state starts from a fresh heap.
 
 Unresolved: a whole adventure played by hand (every number above is 300 passes per world); the
 browser (nothing here was run in one: the fix is in the host, which the Node runner shares with
