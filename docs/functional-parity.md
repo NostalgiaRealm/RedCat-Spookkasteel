@@ -285,7 +285,35 @@ Not covered: a real phone, macOS, Windows on real hardware, and the arm64 packag
 - *Retest:* runs 2 to 6 showed "old files whose size or time changed: 0" and no If-Range mismatch.
 
 **Not covered:**
-- The live switch itself. That is for the release, with a returning profile and an open tab prepared before it.
 - Firefox and WebKit profiles.
 - A finished world crossing in the open tab. The old tab entered a new world through Snelspel, not through the end of a world.
 - Real Android Chrome.
+
+### Live switch to 2.0.3 (2026-12-21, 18:30 to 18:33)
+
+Live verification, separate from the staged runs above. https://games.nostalgiarealm.com/redcatspookkasteel/ went
+from `c53c1aaf57c8` (2.0.2) to `a5ec529c806a` (2.0.3) through `tools/deploy-site.sh`. The same `upgrade-check.mjs`
+steps ran without `--map`, against the real site, in Chromium with disposable profiles. The returning profile and the
+open tab were prepared on 2.0.2 before the switch. Evidence: `tools/out/upgrade/live/` (`live.log`, step JSON files and
+screenshots; not committed).
+
+**Results: 24 of 24 passed.** That is the 27 of the rehearsal without the three of the "again" step, which touches the
+movies and was not run against the live files.
+- *Deploy:* 47 files sent. The page, `index.html.gz` and `build.json` were switched last. The old `app/c53c1aaf57c8/`
+  stays on the server for open tabs.
+- *Open tab:* it stayed on 2.0.2 through the switch and walked on. F5 saved. Snelspel loaded the Graveyard, which this
+  profile had never loaded, from the old build's files. A reload brought 2.0.3 with the player kept.
+- *Returning profile:* the player, MSAA 2× and the frame counter were kept. The 2.0.2 save state continued in 2.0.3 with
+  its score and potions. F5 worked, and everything was kept after closing and reopening the browser. The Caves loaded
+  from the new packs with sound and walking.
+- *New profile:* a new player started the Forest with packs and F5 on 2.0.3.
+- *No page errors* in any step.
+
+**site-check after the switch:** the deploy's step 3 first reported 2 failures. The server file is byte-identical to
+`dist/site/index.html`. Since 2026-12-07, the server's `snippets/game-previews.conf` puts each game's social preview tags
+before `</head>` (sub_filter, 1,325 bytes, 16 meta tags), so the page comes without a length. `tools/site-check.mjs` now
+accepts an insertion at that point only and compares the rest byte for byte. Rerun: all checks passed.
+
+**Not covered live:** HTTP range and validator details (the server's access log was not read), Firefox, WebKit, and a
+real phone.
+

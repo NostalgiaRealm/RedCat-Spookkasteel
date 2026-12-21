@@ -91,7 +91,15 @@ r = await ask('GET', BASE, { encoding: 'gzip', body: true });
 check(r.status === 200 && /text\/html/.test(r.headers['content-type'] || ''), 'the page: 200, text/html', `${why(r)} ${r.headers['content-type'] || ''}`);
 check(isolated(r), 'the page: the two isolation headers (without them the game does not start)', `COOP ${r.headers['cross-origin-opener-policy'] || 'none'}, COEP ${r.headers['cross-origin-embedder-policy'] || 'none'}`);
 check(/no-cache/.test(r.headers['cache-control'] || '') && !/max-age=[1-9]|immutable/.test(r.headers['cache-control'] || ''), 'the page: checked with the server at every visit (no-cache)', r.headers['cache-control'] || 'no Cache-Control');
-check(sha(r.body) === sha(local('index.html')), 'the page: the bytes of dist/site/index.html');
+// A server may put text in just before </head> (games.nostalgiarealm.com adds each game's social preview tags there
+// with sub_filter, /etc/nginx/snippets/game-previews.conf, since 2026-12-07): the page is then sent without a length.
+// Everything before and after that point must still be the bytes of dist/site/index.html.
+let pageAdded = '';
+{ const mine = local('index.html'), got = r.body, at = mine.indexOf('</head>');
+  const same = sha(got) === sha(mine);
+  const inserted = !same && at > 0 && got.length > mine.length && got.subarray(0, at).equals(mine.subarray(0, at)) && got.subarray(got.length - (mine.length - at)).equals(mine.subarray(at));
+  if (inserted) pageAdded = got.subarray(at, got.length - (mine.length - at)).toString('utf8');
+  check(same || inserted, 'the page: the bytes of dist/site/index.html' + (inserted ? ` (the server adds ${pageAdded.length} bytes before </head>: ${(pageAdded.match(/<meta [a-z]+="[^"]+"/g) || []).length} meta tags)` : '')); }
 { const bare = new URL(BASE); bare.pathname = bare.pathname.replace(/\/$/, ''); r = await ask('GET', bare);
   check((r.status === 301 || r.status === 302 || r.status === 308) && /\/$/.test(String(r.headers.location || '').split('?')[0]), 'the address without its slash is sent on to the one with it', `${why(r)} ${r.headers.location || ''}`); }
 
@@ -107,7 +115,7 @@ const report = (list, what) => { for (const x of list.slice(0, 8)) console.log(`
   if (missing.length) console.log('       by extension: ' + Object.entries(byExt).map(([e, n]) => `${e} ${n}`).join(', '));
   check(refused.length === 0, 'the server refused none of these requests (429, 5xx or no answer)', refused.length ? `${refused.length} refused, e.g. ${refused[0].rel}: ${why(refused[0].r)}` : '');
   const ok = heads.filter((x) => x.r.status === 200);
-  const wrongSize = ok.filter((x) => Number(x.r.headers['content-length']) !== size(x.rel) || x.r.headers['content-encoding']);
+  const wrongSize = ok.filter((x) => !(pageAdded && x.rel === 'index.html') && (Number(x.r.headers['content-length']) !== size(x.rel) || x.r.headers['content-encoding']));   // the page with added tags: compared above
   check(wrongSize.length === 0, 'each has the size it has here, when asked for as it is', wrongSize.length ? `${wrongSize.length} differ` : '');
   report(wrongSize, (x) => `${x.r.headers['content-length']} bytes${x.r.headers['content-encoding'] ? ' as ' + x.r.headers['content-encoding'] : ''}, here ${size(x.rel)}`);
   const noIso = ok.filter((x) => !isolated(x.r));
