@@ -119,7 +119,9 @@ async function play(label) {
   await until(() => document.documentElement.classList.contains('game-running'), null, 120000);
   let control = false;
   for (let k = 0; k < 60 && !control; k++) {
-    control = await page.evaluate(() => { const g = window.RecompGame; return !!(g.running && g.stats && g.stats.control); });
+    // twice, two seconds apart and with no scene: the game reports control for a moment before an opening scene begins
+    const inControl = () => page.evaluate(() => { const g = window.RecompGame; return !!(g.running && g.stats && g.stats.control); });
+    if (await inControl()) { await sleep(2000); control = await inControl() && await page.evaluate(() => window.RecompGame.scene().cut === 0); }
     if (control) break;
     if (k >= 3 && k % 3 === 0 && await page.evaluate(() => { const g = window.RecompGame; return !!(g.running && g.scene && (g.scene().cut === 1 || g.scene().cut === 2) && !g.scene().nested); })) {
       await page.keyboard.down('KeyE'); await sleep(2300); await page.keyboard.up('KeyE');
@@ -149,7 +151,7 @@ function worldOf(urls) {
   for (const u of urls) { const m = u.match(/^data\/packs\/w(\d)\./) || u.match(/^data\/Levels\/lvl0(\d)a\.bsp/i); if (m) return /packs/.test(u) ? +m[1] : +m[1] + 1; }
   return null;
 }
-const playOk = (r) => r.control && r.speed > 20 && r.heard.length > 0 && !r.statuses['404'] && !r.statuses['500'];
+const playOk = (r) => r.control && r.speed > 100 && r.heard.length > 0 && !r.statuses['404'] && !r.statuses['500'];
 async function f5() {
   const was = (await saveInfo())?.savedAt || 0;
   await page.keyboard.press('F5');
@@ -218,7 +220,7 @@ try {
       for (let k = 0; k < 20; k++) { await sleep(100); speed = Math.max(speed, await page.evaluate(() => (window.RecompGame.stats && window.RecompGame.stats.speed) || 0)); }
       await page.keyboard.up('ArrowUp');
       const saved = await f5();
-      check('open tab: the old game goes on (walks) and F5 saves after the switch', speed > 20 && saved && saved.world === 1, { speed, saved });
+      check('open tab: the old game goes on (walks) and F5 saves after the switch', speed > 100 && saved && saved.world === 1, { speed, saved });
       await stopGame();
       await cheat('cheat-unlock-levels');
       await snelspel(3);

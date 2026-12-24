@@ -118,7 +118,31 @@ Full account with all 162 enemies: [`research/enemies.md`](research/enemies.md).
 | Result | 27 of 27: the returning player keeps player, settings, score and saved place; the tab left open plays on with the old build's files into a world it had not loaded; a clean profile starts |
 | Requests | 180 in all, 49 ranges, all answered `206`; no movie fetched whole, no error answer |
 
-**The live switch:** recorded after the release.
+**`upgrade-check` was too lenient too:** it accepted the moment of control before the Forest's opening scene (speed 32).
+In the rehearsal that touched two steps: the open tab's first start on 2.0.3, and the new profile on 2.0.4. The open tab
+walked at 156.8 after the switch. The check is now as strict as `worlds-check`, and the new profile was repeated on the live site.
+
+### Live switch to 2.0.4 (2026-12-24, 21:02 to 21:05)
+
+Live verification, separate from the rehearsal. https://games.nostalgiarealm.com/redcatspookkasteel/ went from
+`a5ec529c806a` (2.0.3) to `3138caa741d5` (2.0.4) through `tools/deploy-site.sh`. The returning profile and the open tab
+were prepared on 2.0.3 before the switch. Evidence: `tools/out/upgrade/live204/` (not committed).
+
+**Results: 24 of 24 passed.** Three starts in it had the lenient pass (speed 32): two on 2.0.3 before the switch, and the
+open tab's Graveyard. The new profile had it as well and was repeated with the stricter check.
+- *Deploy:* 32 files sent, the page last. `app/a5ec529c806a/` stays on the server for open tabs.
+- *Open tab:* it stayed on 2.0.3, walked on (156.8) and saved with F5. The Graveyard, new to this profile, loaded from the
+  old build's files. A reload brought 2.0.4 with the player kept.
+- *Returning profile:* player, settings and saved place kept. The 2.0.3 save state continued with its score and potions
+  (156.8), F5 worked, all kept after closing and reopening. The Caves loaded from the new packs (156.8).
+- *New profile, stricter check:* the Forest's scene skipped, walking at 156.8, sound, packs and F5: 3 of 3.
+- *site-check:* all passed, the Classic version included.
+
+### Release files (2026-12-24)
+
+- GitHub and GitLab: nine files each, downloaded again from both. All eight packages match `SHA256SUMS.txt`.
+- A fresh clone of the public tag `v2.0.4` with the documented commands gives the same `dist/site` file for file (all but
+  `build.json`, which holds the build time) and builds all six desktop zips. The Android build was not repeated from the clone.
 
 ## 2.0.3 (released 2026-12-21)
 
