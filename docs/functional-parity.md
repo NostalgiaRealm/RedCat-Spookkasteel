@@ -54,6 +54,15 @@ Only what belongs to the two changes was run, on the code that was released. The
 **Not run for 2.0.5:** Firefox, WebKit, a start of the desktop and Android packages, and the website upgrade with a returning
 player or an open tab. The way the site is updated is the one of 2.0.4.
 
+### Website and release files (2026-12-25)
+
+- **Website, 00:11:** https://games.nostalgiarealm.com/redcatspookkasteel/ went from `3138caa741d5` (2.0.4) to `7c666fdac02a`
+  (2.0.5) through `tools/deploy-site.sh`: 24 files sent, the page last. Its closing `site-check` of every public file passed, the
+  Classic version included. `app/3138caa741d5/` stays on the server for tabs that are still open.
+- **Packages:** the six desktop zips, the APK and the AAB all hold `7c666fdac02a`. They were not started.
+- **GitHub and GitLab:** nine files each. Sizes and SHA-256 in both hosts' own listings are those of the local files (nothing was
+  downloaded again). Tag `v2.0.5` is the same commit on both (`e1d8b0ede`).
+
 ## 2.0.4 (2026-12-24)
 
 A player's list of 2026-12-24: ten things that the original has too, all changed as proposed.
