@@ -518,7 +518,7 @@ for all of them. Some are faults (a potion nobody can see), some are rules the o
 
 | Flag | The original (flag off) | With the flag |
 |---|---|---|
-| `reachPotions` | **C.** An item drops onto the floor under its authored place when the world starts (0x4E1150). Castle, `ItemPotion28` and `29` (223 99 -704, -383 99 -709): authored just above the aisles' platforms (top 96) but they end at 64, under them. Graveyard, `ItemPotion29` (1760 532 -1064): authored on drawbridge `blad2`, which hangs down at the start, so it falls to 200 | Castle: at 96, on the platforms. Graveyard: on the deck (528) once `blad2_mc` is up (state 1); until then it lies in the depth |
+| `reachPotions` | **C.** An item drops onto the floor under its authored place when the world starts (0x4E1150). Castle, `ItemPotion28` and `29` (223 99 -704, -383 99 -709): authored 14 below the top (113) of the aisles' platforms, so inside their solid (65 to 113). The fall (0x49D020) is traced with the item's own box, and a solid that the box starts in does not stop it: dropped from any height from 95 to 111 they end at 64, inside the platform and out of sight, from 112 up they end on top at 113. Why they were placed too low is not known. Graveyard, `ItemPotion29` (1760 532 -1064): authored on drawbridge `blad2`, which hangs down at the start, so it falls to 200 | Castle: at 113, on the platforms (2.0.4: 96, see `functional-parity.md`). Graveyard: on the deck (528) once `blad2_mc` is up (state 1); until then it lies in the depth |
 | `shotSkip` | **C.** Many "cutscenes" of the Caves and the Graveyard are no cutscenes: a `CameraTrigger` puts the camera in a fixed place (modes 7, 8, 10) and holds RedCat (`player+0x371`), while the cutscene state `player+0x300` stays 0. So "Overslaan" was not offered | Offered for such a shot of three seconds or more; see `cutscenes.md` 2 |
 | `towerSecrets` | **C.** The rooms behind `telepoort04a` and `telepoort05a` are not marked as secrets (`+0xAA`) and `Game.ini` has `NrSecrets=0` | Both triggers are marked, the game's own code counts them (0x502480, level`+0x3F4`), and the level's own total `+0x3F0` goes up by two. That total is what counts: at the end of a level the game writes it to `Game.ini` as `NrSecrets` (0x4F64C0), so a number put there beforehand is lost |
 | `enemyTotals` | **C.** `Game.ini`: Caves 42, Tower 11, one and five less than the levels hold (the count is below) | 43 and 16 |
@@ -536,6 +536,34 @@ use the enemy's target (`+0xF8`) without a look whether it has one. An enemy tha
 has none; when RedCat touches it, the game ends with "Er is een onverwachte fout opgetreden in RedCat". It looks for him about
 once in 13 passes (0.2 s), so a player seldom gets that close in time. To reproduce: Caves `ghost01` or Graveyard `ghost2`, switched on
 with RedCat 70 units away and walking. The fix: such a touch does nothing, and the enemy notices RedCat at its next look.
+
+**The horn of a locked door (`errorSound`, since 2.0.5).** **C.** A door that is asked to open, or has RedCat within its `TriggerRadius`, while it is locked (`+0x172`) and has
+`UserFeedBack=1` plays `ErrorSound.wav` (0x4CC807, in the door's step 0x4CC580), without a place in the world and at full gain (0x54FFE0), so
+far louder than its surroundings. That is the only use of the file: not in the menu module, a script or a level. In the original
+one group of doors is ever locked: the Caves' trigger `trigger_hide_tralies` says `lock.lock`. Of these the beams' doors
+(`door_left_to_end`, `door_right_to_end`) and `secret_door01` have `UserFeedBack=0` and are silent; those to the Tower have 1 and sound it. `potionGates` and `castleExit` lock
+more doors with 1, so 2.0.4 brought the horn to them. The fix is at the output (`dsound.js`): a buffer of that file is never
+started at the sink. For the game it plays, so nothing else of the door changes, and a state saved by 2.0.4 is silent as well (the file name
+is part of a buffer's state).
+
+Why it is there. **C**, compared with the Dutch AmsterDoom CD (Davilex, mastered 2000-02-12; `AdamWin.exe`, built 2000-02-07). Both games
+run on the Adam engine. The horn is AmsterDoom's: the same file, byte for byte (MD5 `2bf91d76...`, stamped "Davilex", 2000-01-07, Sound
+Forge 4.5), and its only use there is the same step of the door (0x42FD6B; here 0x4CC807). It goes with a text, "Deze deur kan nu niet open.".
+Three things that kept it bearable in AmsterDoom are gone here:
+
+| | AmsterDoom | Spookkasteel |
+| --- | --- | --- |
+| Text | on screen for 5 s (0x48BDC0) | the message (4, `DoorWontOpen`, 0x4E6420) goes to a communicator that `HUD.ini` gives a text field of 0 by 0: nothing is drawn (seen in Chromium, fixes off) |
+| How often | only if the text was put on screen: `DisplayMessage` (0x48BFB0) refuses a text that is still there, or was the last one less than 3 s ago, and the door then plays nothing. One horn in 5 s, also for a double door | the answer of the message (0x4EED10) is not looked at. Again as soon as the last one ends, every 0.3 s, for each wing: 32 starts in 5 s (measured) |
+| How loud | `Volume.ini`: 0.35, with the six sparks the lowest of the list | 1.0, as all 30 sounds that both lists have. 15.1 dB louder (measured here with 0.35: -1988 against -473 hundredths of a dB; the volume code is the same in both) |
+
+The file is the loudest of both games (loudest 100 ms: -1.6 dBFS, `OpenDoorNormal.wav` -16.2), so at 0.35 it is about as loud as a door.
+AmsterDoom needs the signal: 132 of its 494 doors start locked (`IsInitiallyEnabled` 0; commands `enable` and `disable`), 74 of those with
+`UserFeedBack` 1, and 32 doors need a key. Here no door starts locked, needs a key or has a `DoorIsLockedCommand`, and `UserFeedBack` is 1 on
+152 of the 159. The one lock command of the game (Caves, `trigger_hide_tralies`) closes five doors; three have the feedback off, the two to the
+Tower have it on. RedCat only has to be within their 200 units, standing still or not (measured: silent at 245, sounding at 186).
+AmsterDoom was read, not run. **Inferred:** the feedback was left on at the Tower's doors by oversight, and `Volume.ini` was
+started afresh for this game.
 
 How the music is changed: the level's music object holds the two names in its entity (`+0x14`
 MusicAction, `+0x28` MusicSpecial) and loads their definitions when it starts (0x57EC10). The host

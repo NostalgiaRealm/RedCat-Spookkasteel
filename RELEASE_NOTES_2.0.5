@@ -1,0 +1,27 @@
+Version 2.0.5 silences the loud horn at locked doors. Players, settings and saved places from 2.0.0 to 2.0.4 are kept.
+
+## Fixes
+
+- **The horn is gone.** A locked door blew a very loud horn (`ErrorSound.wav`) as soon as RedCat came near it, over and over. It is now never heard, in any world. The doors themselves work as before.
+  - The original has it at the Caves' doors to the Tower, for as long as Max is not beaten.
+  - Version 2.0.4 brought it to the doors it locks: those to Max in the Castle and the Caves, and the Castle's door to the mirror.
+- **Castle potions:** the two potions that 2.0.4 put on the platforms in the throne room hovered a little lower than all the others. They now hover at the same height.
+
+Adding `?fixes=errorSound=0` to the address brings the horn back.
+
+## Where the Horn Comes From
+
+The same sound file is in *AmsterDoom*, another Davilex game on the same engine. There it goes with a message on the screen, sounds at most once every five seconds, and at about a third of the volume. In RedCat Spookkasteel that message is never drawn, and the horn plays at full volume and starts again as soon as it ends.
+
+This was read from AmsterDoom's program and settings; the game itself was not run. The full comparison: `docs/research/original-fixes.md`, part 12.
+
+## Tested and Not Tested
+
+- **Tested:**
+  - **Horn:** six locked doors in all five worlds, with the game running without a picture: heard with the fix off, never with it on. That includes a skipped scene and a continued saved place. In the Forest, the Graveyard and the Tower the test locked a door itself, because the game never does there. Also checked in Chromium, at the Castle's door to Max.
+  - **Potions:** both reached and taken with keys only, after the two side doors had been opened by a command.
+  - **Saved places:** all 50 checks of saving and continuing.
+- **Not tested in this version:** Firefox, WebKit, the start of the desktop and Android packages, and the website upgrade for a returning player.
+- Nothing else changed since 2.0.4. The wider test report of that version, and what was never tested, is in `docs/functional-parity.md`.
+
+Building it yourself: `docs/building.md`. Putting it on your own website: `docs/hosting.md`.

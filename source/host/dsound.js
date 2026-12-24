@@ -51,6 +51,10 @@ export function installDsound(m, host) {
   // game's own volume ramp is untouched, and GetCurrentPosition tells the game where it really is.
   const levelMusic = (b) => /\\LEVEL \d[^\\]*\.WAV$/i.test(b.file || '');
   const continuity = () => !!(host.fixes && host.fixes.flags.musicContinuity);
+  // ErrorSound.wav, the loud horn of a locked door (fixes.js, flag errorSound), is never given to the sink to be
+  // played, by any way there is: Play, a new position, a restored save state, the end of a skip. For the game it plays.
+  const silent = (b) => !!(host.fixes && host.fixes.flags.errorSound) && /(?:^|\\)ERRORSOUND\.WAV$/i.test(b.file || '');
+  const start = (b, from) => { if (silent(b)) ds.silenced = (ds.silenced || 0) + 1; else sink().play(b.id, b.loop, from); };
   const refuse = (b, what, v, code) => { ev(b, what, { v, refused: true }); return code; };
   ds.position = position;
   // While a scene is skipped (skip.js) the game's calls go on, but nothing is started on the sink:
@@ -74,7 +78,7 @@ export function installDsound(m, host) {
       if (b.primary) continue;
       const p = position(b);
       if (on) { b.kept = !!(b.playing && b.loop && levelMusic(b)); if (!b.kept) sink().stop(b.id); }
-      else { if (b.playing && (b.loop || !loopsOnly)) { if (!b.kept) sink().play(b.id, b.loop, p); } else sink().stop(b.id); b.kept = false; }
+      else { if (b.playing && (b.loop || !loopsOnly)) { if (!b.kept) start(b, p); } else sink().stop(b.id); b.kept = false; }
     }
   };
 
@@ -135,13 +139,13 @@ export function installDsound(m, host) {
       self.playing = true;
       self.startMs = host.nowMs();
       ds.plays = (ds.plays || 0) + 1;
-      if (sink() && !ds.muted) sink().play(self.id, self.loop, self.startPos);
+      if (sink() && !ds.muted) start(self, self.startPos);
       return S_OK;
     }],
     [13, 'SetCurrentPosition', 1, (self, pos) => {
       self.pos = pos - (pos % self.blockAlign);
       if (self.playing) { self.kept = false; ev(self, 'seek', { pos: self.pos }); }
-      if (self.playing) { self.startPos = self.pos; self.startMs = host.nowMs(); if (sink() && !ds.muted) sink().play(self.id, self.loop, self.startPos); }
+      if (self.playing) { self.startPos = self.pos; self.startMs = host.nowMs(); if (sink() && !ds.muted) start(self, self.startPos); }
       return S_OK;
     }],
     [14, 'SetFormat', 1, () => S_OK],
@@ -277,7 +281,7 @@ export function installDsound(m, host) {
     }
     // Called by the runtime after a restore (host.onRestored): starts what was playing when the state
     // was saved. Without a sink nothing is asked, so the virtual clock of the Node check is not moved.
-    ds.resume = () => { for (const b of ds.buffers) { if (b.primary || !b.playing || !sink()) continue; const p = position(b); if (b.playing) sink().play(b.id, b.loop, p); } };
+    ds.resume = () => { for (const b of ds.buffers) { if (b.primary || !b.playing || !sink()) continue; const p = position(b); if (b.playing) start(b, p); } };
   }, { version: 2 });        // 2: resumeAt (music continuity)
   ds.root = {};
   m.newObject('IDirectSound', ds.root);

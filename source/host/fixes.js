@@ -31,6 +31,7 @@
 //                     mazeReset follow the list a player sent on 2026-12-24 (original-fixes.md 12)
 //   enemyTotals       Settings\\Game.ini, written before the game starts
 //   shotSkip          skip.js: camera shots outside a cutscene can be skipped as well
+//   errorSound        dsound.js: the one sound that is never given to the speakers; nothing changes for the game
 //   hudShape          the render driver only (gdriver.js, RenderMiscTexturePoly): its own copy of a 2D bitmap's corners
 //
 // With every flag off the host calls the original bodies and nothing else: the README save-state
@@ -62,6 +63,7 @@ export const FIX_DEFAULTS = {
   castleExit: true,         // Castle: the door to the mirror stays locked until Max is beaten
   cavesExit: true,          // Caves: the door to the Tower opens by itself, and stays open, when Max is beaten
   enemyTouch: true,         // touching an enemy that has not noticed RedCat yet no longer ends the game with an error
+  errorSound: true,         // the loud horn of a locked door (ErrorSound.wav) is never heard (dsound.js)
 };
 export const FIX_NAMES = Object.keys(FIX_DEFAULTS);
 
@@ -364,12 +366,13 @@ export function installFixes(m, host) {
   /** An end boss (enemy health: int at +0x178): beaten, or gone from the level. */
   const beaten = (esp, name) => { const o = named(esp, name); if (o && !cache.has(name + ' class')) cache.set(name + ' class', u32[o >> 2]); return !o || u32[o >> 2] !== cache.get(name + ' class') || i32[(o + 0x178) >> 2] <= 0; };
   // reachPotions. An item falls onto the floor under its place in the level when the world starts (0x4E1150).
-  // Castle: the places of ItemPotion28 and 29 (223 99 -704, -383 99 -709) are just above the raised platforms of the
-  // throne room's aisles (RedCat stands on them at 96), but they end up on the floor below (64), out of sight. Graveyard:
+  // Castle: the places of ItemPotion28 and 29 (223 99 -704, -383 99 -709) are 14 below the top (113) of the raised
+  // platforms in the throne room's aisles, so inside their solid (65 to 113). The fall is traced with the item's own box,
+  // and a solid that the box starts in does not stop it: they end up on the floor below (64), out of sight. Graveyard:
   // ItemPotion29 (1760 532 -1064) is meant for the drawbridge blad2 (deck at 528), but that hangs down when the
   // world starts, so it falls into the depth (200). It is put on the deck when the bridge has come up.
   const ITEM = { potion: 0x0064C908, pos: 0x18C, base: 0x2D0, lift: 0x006B9400, setPos: 0x4C };
-  const POTIONS = { lvl01a: [[223, -704, 96, ''], [-383, -709, 96, '']], lvl02a: [[1760, -1064, 528, 'blad2_mc']] };
+  const POTIONS = { lvl01a: [[223, -704, 113, ''], [-383, -709, 113, '']], lvl02a: [[1760, -1064, 528, 'blad2_mc']] };
   const potions = (esp, k, at) => {
     const list = flags.reachPotions && POTIONS[at];
     if (!list) return;

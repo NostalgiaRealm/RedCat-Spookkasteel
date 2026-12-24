@@ -394,6 +394,33 @@ export default function ({ m, host, opt, stop, time }) {
       }
       out(r);
     },
+    // --door name[,name] [--at x,y,z] [--lock 1]: RedCat at a locked door (--lock: locked with the level's own command). Without
+    // --at the door is asked to open by its own byte (+0x171), what using it sets. What the game
+    // plays then, and what reaches the speakers: at once, on from another place, after a skip, and as a restored state starts it
+    *horn() {
+      let [k, esp] = yield;
+      const ds = host.dsound, heard = new Map(), file = (b) => (b.file || '').split('\\').pop().toLowerCase(), byId = () => new Map([...ds.buffers].map((b) => [b.id, b]));
+      const none = () => {}; let n = 0;
+      host.audio = { data: none, alias: none, stop: none, volume: none, pan: none, frequency: none, free: none, play: (id) => { const b = byId().get(id), f = b ? file(b) : '?'; n++; heard.set(f, (heard.get(f) || 0) + 1); } };
+      [k, esp] = yield* begin(k, esp);
+      u8[k.props + 0x14] = 1;
+      const door = opt('door', '').split(',').map((q) => fx.find(esp, q)).find((o) => o && i32[(o + 0x16C) >> 2] === 1) || 0, r = { found: !!door };      // the first of the names that is shut
+      if (!door) { host.audio = null; out(r); return; }
+      if (opt('lock', '')) send(esp, door, 'Lock', k.pl);
+      for (let j = 0; j < 30; j++) [k, esp] = yield;
+      r.locked = u8[door + 0x172]; ds.events = []; heard.clear(); n = 0;
+      if (opt('at', '')) put(esp, k, opt('at', '').split(',').map(Number)); else u8[door + 0x171] = 1;
+      let horn = null; for (let j = 0; j < 200; j++) { [k, esp] = yield; if (!horn) horn = [...ds.buffers].find((b) => b.playing && file(b) === 'errorsound.wav') || null; if (horn && j > 100) break; }
+      r.state = i32[(door + 0x16C) >> 2]; r.game = ds.events.filter((e) => e.what === 'play' && /errorsound\.wav$/i.test(e.file)).length; ds.events = null;
+      r.heard = heard.get('errorsound.wav') || 0; r.size = horn ? horn.size : 0;
+      if (horn) {
+        const ways = { skip: () => { ds.mute(true); ds.mute(false); }, restored: () => { host.snap.load(host.snap.save(esp), esp); ds.resume(); } };        // a real state of this moment
+        r.ways = {}; for (const [w, go] of Object.entries(ways)) { for (const b of ds.buffers) if (file(b) === 'errorsound.wav') b.playing = false; horn.playing = true; horn.startPos = 0; horn.startMs = host.nowMs(); heard.clear(); go(); r.ways[w] = heard.get('errorsound.wav') || 0; }
+      }
+      // another sound of the game still arrives: any other buffer, by the same way
+      const other = [...ds.buffers].find((b) => !b.primary && b.size > 1000 && file(b) !== 'errorsound.wav'); if (other) { const was = [other.playing, other.startPos, other.startMs]; other.playing = true; other.startPos = 0; other.startMs = host.nowMs(); heard.clear(); ds.mute(true); ds.mute(false); r.other = [file(other), heard.get(file(other)) || 0]; [other.playing, other.startPos, other.startMs] = was; }
+      host.audio = null; out(r);
+    },
     // a world's enemy objects, and what the game's own results screen (0x4900D0) says when the level ends then: [found, total].
     // --visit 1: RedCat is put into the Tower's two side rooms first
     *results() {

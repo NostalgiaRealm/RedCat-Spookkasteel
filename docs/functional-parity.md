@@ -18,6 +18,42 @@ Where the rest is:
 | Hosting, request counts, a host with a request limit | [`hosting.md`](hosting.md) |
 | The edition compared against | `RcHcGame.dat` of the Dutch release with the June 2001 Windows 98 patch (`RC_ORIGINAL_DECOMPILED/README.md`) |
 
+## 2.0.5 (2026-12-25)
+
+Two small corrections of 2.0.4.
+
+| What | 2.0.4 | 2.0.5 |
+| --- | --- | --- |
+| Castle, the two potions of the throne room's aisles hover lower than all others | a potion hovers 18 above its floor; these two hovered 1 above theirs. In sight and taken as usual | at the same height as the others (`reachPotions`: 113 instead of 96) |
+| A loud horn at a locked door (`ErrorSound.wav`) | heard at the doors to Max (Castle, Caves) and the Castle's mirror door, which 2.0.4 locks. The original has it too, at the Caves' doors to the Tower while Max lives | never heard, in any world (`errorSound`). The doors stay locked |
+
+The 96 came from a RedCat who had been put inside the platform. He stands 54.2 above a floor (8.2 on -46 at the start of the
+Castle, 118.2 on the hall's 64), and 167.2 on the platform, so its top is 113, as in the level's own geometry. `fixes-check.mjs`
+now also requires RedCat to stand on top. Checked with keys only on both sides, with the two aisle doors opened by the command
+their buttons give: over the pit, up the ramp, over the gap, to the potion. Original: 0 potions. Now: 1 on each side. The deck
+of the Graveyard's drawbridge (528) was measured the same way and is right.
+
+The horn: a player reported it, and the owner remembers it from the original. Reproduced with the flag off in all five worlds (six
+doors, `fixes-check.mjs --only errorSound`). With it on, nothing of it reaches the sound output: not when the door is used,
+not after a skipped scene, not from a restored save state. The game itself plays it
+as often as before. Chromium, at the Castle's door to Max: the page's mixer has `ERRORSOUND.WAV` with the flag off and never with it
+on, with the other sounds there in both. Where the horn comes from: `research/original-fixes.md` 12.
+
+### Checks (2026-12-24)
+
+Only what belongs to the two changes was run, on the code that was released. The round of 2.0.4 below was not repeated.
+
+| Check | Result |
+| --- | --- |
+| `fixes-check --only errorSound` | 3 of 3. Six doors: the two to Max and one to the Tower (Caves), and one each in the Forest, the Graveyard and the Tower, which the test locked itself |
+| `fixes-check --only potionGates,castleExit,cavesExit` | 5 of 5: the doors still lock and open as in 2.0.4 |
+| `fixes-check --only reachPotions,doorSound,musicContinuity` | 9 of 9 |
+| `savestate-check --only node` | 50 of 50 |
+| Chromium, the Castle's door to Max | horn in the mixer with the flag off, absent with it on |
+
+**Not run for 2.0.5:** Firefox, WebKit, a start of the desktop and Android packages, and the website upgrade with a returning
+player or an open tab. The way the site is updated is the one of 2.0.4.
+
 ## 2.0.4 (2026-12-24)
 
 A player's list of 2026-12-24: ten things that the original has too, all changed as proposed.
