@@ -23,6 +23,12 @@ export default function ({ m, host, opt, stop, time }) {
 
   // the fifteen birth places of each emitter in the list, as one hash (by the emitter's origin, so the same in every run)
   const placesHash = (spouts) => { const o = spouts.map((e) => { let h = 2166136261; for (let j = 0; j < 3; j++) h = Math.imul(h ^ u32[(e + 0x2B4 + j * 4) >> 2], 16777619) >>> 0; for (let q = 0; q < 15; q++) for (let j = 0; j < 3; j++) h = Math.imul(h ^ u32[(e + 0x1498 + q * 0x1C + j * 4) >> 2], 16777619) >>> 0; return h; }).sort((x, y) => x - y); let h = 2166136261; for (const x of o) h = Math.imul(h ^ x, 16777619) >>> 0; return h.toString(16); };
+  /** To the moment RedCat is in play: the world's opening scene skipped, the camera behind him. */
+  const begin = function* (k, esp) { for (let still = 0; still < 20;) { const c = k.pl ? u32[(k.pl + 0x250) >> 2] : 0; still = c && controlled(k) && [5, 6].includes(i32[(c + 0x450) >> 2]) ? still + 1 : 0; if (!still && !host.skip.active) host.skip.request(); [k, esp] = yield; } return [k, esp]; };
+  /** What a script's object.Word() does: the object's vtable slot 6, thiscall(std::string* word, who, arguments). */
+  const send = (esp, o, word, who) => fx.scratch(esp, (mem) => { const t = mem + 32; u8[t - 1] = 0xFF; for (let j = 0; j <= word.length; j++) u8[t + j] = j < word.length ? word.charCodeAt(j) : 0; u32[mem >> 2] = 0; u32[(mem + 4) >> 2] = t; u32[(mem + 8) >> 2] = word.length; u32[(mem + 12) >> 2] = word.length; for (let j = 0; j < 4; j++) u32[((mem + 64) >> 2) + j] = 0; return m.call(u32[(u32[o >> 2] + 24) >> 2], [mem, who, mem + 64], o); });
+  /** The enemy objects of the loaded level: by their death method (vtable slot 24), the ordinary one or the end bosses'. */
+  const enemiesOf = (k) => { const a = []; for (let q = u32[(k.sub + 0x34) >> 2], n = 0; q && n < 20000; q = u32[(q + 4) >> 2], n++) { const o = u32[q >> 2], vt = o ? u32[o >> 2] : 0; if (vt >= 0x64A000 && vt < 0x68B000 && [0x428190, 0x419CA0].includes(u32[(vt + 0x60) >> 2])) a.push(o); } return a; };
   const scenarios = {
     // Snelspel or adventure in the Caves: the skill mask the world starts with
     *skill() { let [k] = yield; out({ skill: u32[(k.props + 0x68) >> 2] }); },
@@ -340,6 +346,171 @@ export default function ({ m, host, opt, stop, time }) {
         for (let j = 0; j < 30; j++) [k, esp] = yield;
         r.lightsNowAfter = T.stats.lightsNow;
       }
+      out(r);
+    },
+
+    // -- the rules of 2026-12-24 (original-fixes.md 12) --
+    // --spots "x,y,z;x,y,z" [--bridge door]: RedCat is put at each place for a second; the potions he has before and after each.
+    // --bridge: that door is told to close first, as its button's script does, and three and a half seconds to move
+    *potions() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      u8[k.props + 0x14] = 1;
+      const have = () => i32[(k.props + 0x58) >> 2], r = { stands: [], moved: 0 }, bridge = opt('bridge', '') ? fx.find(esp, opt('bridge', '')) : 0;
+      if (bridge) { r.bridge = [i32[(bridge + 0x16C) >> 2]]; send(esp, bridge, 'Close', k.pl); for (let j = 0; j < 240; j++) [k, esp] = yield; r.bridge.push(i32[(bridge + 0x16C) >> 2]); }
+      for (const q of opt('spots', '').split(';').map((x) => x.split(',').map(Number))) {
+        let item = 0;
+        for (let n = u32[(k.sub + 0x34) >> 2]; n; n = u32[(n + 4) >> 2]) { const o = u32[n >> 2]; if (o && u32[o >> 2] === 0x64C908 && Math.hypot(f32[(o + 0x18C) >> 2] - q[0], f32[(o + 0x194) >> 2] - q[2]) < 20) item = o; }
+        const before = have(), y = item ? Math.round(f32[(item + 0x190) >> 2]) : null; put(esp, k, q);
+        for (let j = 0; j < 180; j++) [k, esp] = yield;
+        r.stands.push([before, have(), pos(k), y]);
+      }
+      r.moved = fx.stats.potionsMoved || 0;
+      out(r);
+    },
+    // --door name --at x,y,z [--potions n] [--skill n] [--boss name]: does the door open for RedCat put (in the air) in front of it?
+    // --boss: afterwards the boss is enabled and gets 100000 damage through the dispatch; the door's state then, and 12 s later
+    *gate() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      u8[k.props + 0x14] = 1;
+      const door = fx.find(esp, opt('door', '')), q = opt('at', '').split(',').map(Number), at = () => [i32[(door + 0x16C) >> 2], u8[door + 0x172]], r = { found: !!door };
+      if (opt('potions', '')) m.call(0x439E60, [Number(opt('potions'))], k.props);
+      if (opt('skill', '')) u32[(k.props + 0x68) >> 2] = Number(opt('skill'));
+      for (let j = 0; j < 30; j++) [k, esp] = yield;
+      r.before = at(); r.seen = [];
+      const stand = function* (n) { const seen = new Set(); put(esp, k, q); for (let j = 0; j < n; j++) { [k, esp] = yield; seen.add(at()[0]); } return [...seen]; };
+      r.seen = yield* stand(150); r.pos = pos(k); r.opened = r.seen.some((s) => s !== 1);
+      if (opt('boss', '')) {
+        const boss = fx.find(esp, opt('boss', '')); r.health = [i32[(boss + 0x178) >> 2]];
+        const away = opt('away', '').split(',').map(Number); if (away.length === 3) put(esp, k, away);
+        for (let j = 0; j < 400; j++) [k, esp] = yield;
+        r.beforeBoss = at();
+        send(esp, boss, 'Enable', k.pl);
+        for (let j = 0; j < 60; j++) [k, esp] = yield;
+        hurt(esp, boss, 100000); r.health.push(i32[(boss + 0x178) >> 2]);
+        const seen = new Set(); for (let j = 0; j < 720; j++) { [k, esp] = yield; seen.add(at()[0]); }
+        r.afterBoss = at(); r.seenAfter = [...seen]; r.after = (yield* stand(150)); r.end = at();
+      }
+      out(r);
+    },
+    // a world's enemy objects, and what the game's own results screen (0x4900D0) says when the level ends then: [found, total].
+    // --visit 1: RedCat is put into the Tower's two side rooms first
+    *results() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      const enemies = enemiesOf(k).length, r = (s, a) => [i32[(s + a) >> 2], i32[(s + a + 4) >> 2]];
+      if (opt('visit', '')) { u8[k.props + 0x14] = 1; for (const y of [[0, 1760, 1008], [0, 1762, 0]]) { put(esp, k, y); for (let j = 0; j < 60; j++) [k, esp] = yield; [k, esp] = yield* begin(k, esp); } }   // each arrival also starts the way out, a shot that has to end first
+      // the screen has a loop of its own, so it is read at the input poll
+      const poll = host.input.poll; let n = 0, done = false;
+      host.input.poll = () => {
+        if (!done && ++n % 20 === 0) for (let p = 0x700000 >> 2; p < u32.length; p++) if (u32[p] === 0x64E520 && i32[p + 0x2B] === 3) { const s = p << 2; done = true; out({ enemies, screen: { potions: r(s, 0x208), bags: r(s, 0x248), enemies: r(s, 0x288), secrets: r(s, 0x2C8) } }); stop(); break; }
+        return poll();
+      };
+      const game = u32[(u32[APP >> 2] + 0x3A4) >> 2];
+      fx.scratch(esp, () => m.call(0x4040F0, [0x694A68, 8], game + 0x68));   // the state changes to "nextsave", as at a level's mirror
+      for (;;) yield;
+    },
+    // every enemy of a world (--part of --parts): switched on as a script does it, RedCat beside it until it has him as its
+    // target, damage until it is dead; how often the game's kill counter (props+0x6C) went up for each
+    *kills() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      u8[k.props + 0x14] = 1;
+      const all = enemiesOf(k), here = (o) => enemiesOf(k).includes(o), count = () => i32[(k.props + 0x6C) >> 2], wrong = []; let tried = 0, counted = 0;
+      const target = (o) => u8[o + 0x170] === 1 && !!u32[(o + 0xF8) >> 2], at = (o) => { let q; fx.scratch(esp, (mem) => { const p = m.call(u32[(u32[o >> 2] + 0x48) >> 2], [mem], o) >> 2; q = [f32[p], f32[p + 1], f32[p + 2]]; }); return q; };
+      for (let n = Number(opt('part', '0')); n < all.length; n += Number(opt('parts', '1'))) {
+        const o = all[n], before = count(), name = fx.daviName(o) || '#' + n; tried++;
+        if (!u8[o + 0x7C]) send(esp, o, 'Enable', k.pl);
+        [k, esp] = yield;
+        for (const d of [[0, 10, 70], [70, 10, 0], [0, 10, -70], [-70, 10, 0], [0, 20, 180], [180, 20, 0], [0, 20, -180], [-180, 20, 0], [0, 30, 120]]) { if (!here(o) || target(o)) break; const q = at(o); put(esp, k, q.map((v, j) => v + d[j])); for (let j = 0; j < 150 && here(o) && !target(o); j++) [k, esp] = yield; }
+        const seen = here(o) && target(o);
+        for (let j = 0; j < 150 && here(o) && i32[(o + 0x178) >> 2] > 0; j++) { hurt(esp, o, 3); [k, esp] = yield; [k, esp] = yield; }
+        for (let j = 0; j < 10; j++) [k, esp] = yield;
+        if (seen && count() === before + 1) counted++; else wrong.push([name, seen, count() - before]);
+      }
+      out({ enemies: all.length, tried, counted, wrong });
+    },
+    // an enemy (--enemy) is switched on with RedCat right beside it: it is touched before it has looked for him
+    *touch() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      u8[k.props + 0x14] = 1;
+      const o = fx.find(esp, opt('enemy', '')); let q;
+      send(esp, o, 'Enable', k.pl); [k, esp] = yield;
+      const start = [u8[o + 0x170], u32[(o + 0xF8) >> 2]];
+      fx.scratch(esp, (mem) => { const p = m.call(u32[(u32[o >> 2] + 0x48) >> 2], [mem], o) >> 2; q = [f32[p], f32[p + 1] + 10, f32[p + 2] + 70]; });
+      const poll = host.input.poll; let keys = [{ type: 'keydown', vk: 38 }];
+      host.input.poll = () => { const a = [...(poll() || []), ...keys]; keys = []; return a.length ? a : null; };   // he walks: a touch is found by moving
+      put(esp, k, q);
+      for (let j = 0; j < 150; j++) [k, esp] = yield;
+      out({ start, touches: fx.stats.touches, target: u8[o + 0x170] });
+    },
+    // the Tower: RedCat put into its two side rooms, twice; the objects' "is a secret" and "was counted" bytes
+    *secrets() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      u8[k.props + 0x14] = 1;
+      const rooms = ['telepoort04a_trigger', 'telepoort05a_trigger'].map((n) => fx.find(esp, n)), before = u32.slice(k.props >> 2, (k.props + 0x80) >> 2);
+      const read = () => rooms.map((o) => [u8[o + 0xAA], u8[o + 0xAC]]), r = { before: read() };
+      for (const y of opt('order', '') === 'back' ? [[0, 1762, 0], [0, 1760, 1008], [0, 1762, 0]] : [[0, 1760, 1008], [0, 1762, 0], [0, 1760, 1008]]) { put(esp, k, y); for (let j = 0; j < 180; j++) [k, esp] = yield; }
+      r.after = read(); r.props = []; for (let j = 0; j < before.length; j++) { const v = u32[(k.props >> 2) + j]; if (v !== before[j] && v < 1000) r.props.push([j * 4, before[j], v]); }
+      out(r);
+    },
+    // which music plays when an ordinary enemy threatens (--enemy) and when an end boss does (0x422880)
+    *fight() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      const music = () => [...host.dsound.buffers].filter((b) => b.playing && /ENDBOSSES|SPOOKKORT|LEVEL \d/i.test(b.file)).map((b) => [b.file.split('\\').pop().toLowerCase(), b.volume]), r = {};
+      const enemy = fx.find(esp, opt('enemy', ''));
+      for (let j = 0; j < 120; j++) [k, esp] = yield;
+      r.level = music();
+      fx.scratch(esp, () => m.call(0x422630, [], enemy)); for (let j = 0; j < 180; j++) [k, esp] = yield; r.enemy = music();
+      fx.scratch(esp, () => m.call(0x422880, [1], enemy)); for (let j = 0; j < 180; j++) [k, esp] = yield; r.boss = music();
+      fx.scratch(esp, () => m.call(0x422880, [0], enemy)); fx.scratch(esp, () => m.call(0x422740, [], enemy)); for (let j = 0; j < 180; j++) [k, esp] = yield; r.after = music();
+      out(r);
+    },
+    // --boss name --at x,y,z: RedCat is put there, near an end boss that is enabled as a script does it: does the boss itself ask for the special music?
+    *bossfight() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      u8[k.props + 0x14] = 1;
+      const boss = fx.find(esp, opt('boss', '')), e = opt('at', '').split(',').map(Number), files = new Set(); let flag = 0;
+      put(esp, k, e);
+      send(esp, boss, 'Enable', k.pl);
+      for (let j = 0; j < 1500 && files.size < 3 && !(flag > 120); j++) { [k, esp] = yield; if (u8[0x6B51B0]) flag++; for (const b of host.dsound.buffers) if (b.playing && /ENDBOSSES|SPOOKKORT/i.test(b.file)) files.add(b.file.split('\\').pop().toLowerCase()); }
+      out({ found: !!boss, special: flag > 0, files: [...files] });
+    },
+    // the Graveyard's maze with its button pressed: the triggers used up, then RedCat outside the maze by its way in, by its exit, and in it again
+    *mazeagain() {
+      let [k, esp] = yield; [k, esp] = yield* begin(k, esp);
+      const T = { heg1_trigger_mc: [-928, 536, -815], heg3_trigger1_mc: [-1296, 536, -576], heg3_trigger2_mc: [-1104, 536, -840], heg2_closetrigger_mc: [-1164, 551, -576], heg5_trigger_mc: [-1500, 552, -960] };
+      const n = Object.keys(T), o = n.map((x) => fx.find(esp, x)), hedge = fx.find(esp, 'heg1_mc'), lamp = fx.find(esp, 'mazedeur1_groen');
+      const read = () => ({ counts: o.map((x) => i32[(x + 0x174) >> 2]).join(''), wayIn: +f32[(hedge + 0x100) >> 2].toFixed(2), lamp: u8[lamp + 0x7C], resets: fx.stats.mazeResets });
+      const walk = function* () { u8[k.engine + 0x48] = 0; for (const x of n) { put(esp, k, T[x]); for (let j = 0; j < 90; j++) [k, esp] = yield; } };
+      const r = { start: read() };
+      yield* walk(); send(esp, lamp, 'Enable', k.pl); for (let j = 0; j < 30; j++) [k, esp] = yield; r.finished = read();
+      put(esp, k, [-930, 560, -440]); for (let j = 0; j < 10; j++) [k, esp] = yield; r.outside = read();
+      yield* walk(); r.second = read();
+      put(esp, k, [-1563, 560, -1760]); for (let j = 0; j < 10; j++) [k, esp] = yield; r.exit = read();
+      out(r);
+    },
+    // --shot name: a camera trigger of the level is enabled (as its script does); with --skip 1 a skip is asked for half a second later.
+    // --until 1: wait up to 15 s for the shot (a motion that switches cameras on). Two damage meanwhile, and how long (game time and passes) RedCat was held
+    *shot() {
+      let [k, esp] = yield;
+      [k, esp] = yield* begin(k, esp);
+      for (let j = 0; j < 30; j++) [k, esp] = yield;
+      const cam = () => { const c = u32[(k.pl + 0x250) >> 2]; return [i32[(c + 0x450) >> 2], i32[(c + 0x50C) >> 2], u8[k.pl + 0x371]]; }, r = { before: cam() };
+      const o = fx.find(esp, opt('shot', '')); r.found = !!o;
+      if (opt('how', '') === 'trigger') fx.scratch(esp, () => m.call(0x4D4310, [k.pl], o)); else send(esp, o, 'Enable', k.pl);
+      for (let j = 0; j < 30 || (j < 900 && opt('until', '') && !host.skip.shotNow()); j++) [k, esp] = yield;
+      r.during = cam(); r.cut = i32[(k.pl + 0x300) >> 2]; r.offered = host.skip.shotNow(); const n0 = host.skip.count;
+      if (opt('skip', '')) { host.skip.request(); [k, esp] = yield; r.taken = host.skip.count - n0; r.active = host.skip.active; const h = health(k); hurt(esp, k.pl, 2); r.lost = h - health(k); }
+      const t0 = time(); let n = 0; while (([7, 8, 10].includes(cam()[0]) || host.skip.active) && n++ < 3000) [k, esp] = yield;
+      Object.assign(r, { passes: n, seconds: +((time() - t0) / 1000).toFixed(1), after: cam(), skip: [host.skip.result, host.skip.tailWhy, host.skip.ms] });
+      for (let j = 0; j < 5; j++) [k, esp] = yield;
+      const h = health(k); hurt(esp, k.pl, 2); r.lostAfter = h - health(k);
       out(r);
     },
 

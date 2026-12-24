@@ -67,8 +67,8 @@ const frame = (t) => {
   // the game's own menu or pause over a scene (Esc and P work there): no pass comes, so a hold would do nothing;
   // the prompt goes, and so does the subtitle box, which would lie over the game's menu (port.css)
   if (scene.nested !== ownLoop) { ownLoop = scene.nested; document.documentElement.classList.toggle('game-own-loop', ownLoop); }
-  // a scene runs (the bars are coming or it is under way), nothing is being skipped yet, and the game is not waiting
-  const active = game.running && !game.paused && !scene.skipping && (scene.cut === 1 || scene.cut === 2) && !scene.nested && !document.querySelector('dialog[open]');
+  // a scene runs (the bars are coming or it is under way) or a camera shot that holds RedCat, nothing is being skipped yet, and the game is not waiting
+  const active = game.running && !game.paused && !scene.skipping && (scene.cut === 1 || scene.cut === 2 || scene.shot) && !scene.nested && !document.querySelector('dialog[open]');
   const held = keys.size > 0 || fingers.size > 0 || (controllerActive() && padHeld(2));
   if (game.paused) hold.reset();
   else if (hold.update(dt, held, active)) game.skipScene();

@@ -13,9 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { FIX_NAMES, fixFlags } from '../source/host/fixes.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = path.join(ROOT, 'tools/out/fixes');
-fs.mkdirSync(OUT, { recursive: true });
 const args = process.argv.slice(2);
+// a folder of its own for each --only, so that parts of the check can run at the same time
+const OUT = path.join(ROOT, 'tools/out/fixes', args.includes('--only') ? args[args.indexOf('--only') + 1].replace(/\W+/g, '-') : '');
+fs.mkdirSync(OUT, { recursive: true });
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : null;
 const wants = (n) => !only || only.includes(n);
 let failed = 0, n = 0;
@@ -27,7 +28,7 @@ const fx = async (name, a, fixes) => { const log = await node(['--plugin', 'tool
 const pair = (name, flag, a) => Promise.all([fx(name, a, flag + '=0'), fx(name, a, 'on')]);
 const J = JSON.stringify;
 
-check(FIX_NAMES.length === 15 && FIX_NAMES.every((k) => fixFlags('off')[k] === false && fixFlags('')[k] === true) && fixFlags('doorSound=0').doorSound === false && fixFlags({ towerFire: false }).towerFire === false, 'fifteen flags, all on by default, each can be switched off alone', FIX_NAMES.join(' '));
+check(FIX_NAMES.length === 24 && FIX_NAMES.every((k) => fixFlags('off')[k] === false && fixFlags('')[k] === true) && fixFlags('doorSound=0').doorSound === false && fixFlags({ towerFire: false }).towerFire === false, 'twenty-four flags, all on by default, each can be switched off alone', FIX_NAMES.join(' '));
 
 const jobs = [];
 if (wants('bigBeng')) jobs.push(pair('bigbeng', 'bigBeng', ['--world', '4', '--seconds', '200']).then(([off, on]) => {
@@ -86,6 +87,58 @@ if (wants('mazeReset')) jobs.push(pair('maze', 'mazeReset', ['--world', '3', '--
   check(on && on.resets === 1 && on.afterDeath.counts === '00000' && on.afterDeath.enabled === on.start.enabled && J(on.afterDeath.hedges) === J(on.start.hedges) && on.afterDeath.door === 1, 'fix: triggers, hedges and hedge door are as at the start', J(on && on.afterDeath));
   check(on && on.resets === 1 && on.afterDeath.counts === '00000' && on.second.counts === '11111' && J(on.second.hedges) === J(on.walked.hedges) && J(on.second.hedges) !== J(on.afterDeath.hedges), 'and a second walk opens the maze again (from triggers that were reset: all five counts went from 0 to 1 and the hedges moved)', J(on && on.second));
 }));
+if (wants('mazeReset')) jobs.push(pair('mazeagain', 'mazeReset', ['--world', '3', '--seconds', '300']).then(([off, on]) => {
+  check(off && off.finished.counts === '11111' && off.outside.counts === '11111' && off.outside.wayIn === 0.5, 'original: outside a finished maze its triggers stay used up and heg1 stands across the way in', J(off));
+  check(on && on.finished.counts === '11111' && on.finished.lamp === 1 && on.finished.resets === 0 && on.outside.counts === '00000' && on.outside.wayIn === 0 && on.outside.lamp === 1 && on.second.counts === '11111' && on.exit.counts === '00000' && on.exit.resets === 2,
+    'fix: a finished maze starts over as soon as RedCat is outside it, by the way in and by the exit, any number of times; nothing changes while he is in it, and the lamp stays green', J(on));
+}));
+// The list of 2026-12-24 (original-fixes.md 12)
+if (wants('reachPotions')) jobs.push(Promise.all([pair('potions', 'reachPotions', ['--world', '2', '--seconds', '120', '--spots', '223,136,-704']), pair('potions', 'reachPotions', ['--world', '2', '--seconds', '120', '--spots', '-383,136,-709']), pair('potions', 'reachPotions', ['--world', '3', '--seconds', '120', '--bridge', 'blad2_mc', '--spots', '1760,560,-1064']), fx('potions', ['--world', '3', '--seconds', '120', '--spots', '1760,560,-1064'], 'on')]).then(([[aOff, aOn], [bOff, bOn], [yOff, yOn], down]) => {
+  const y = (q) => q && q.stands[0][3], took = (q) => q && q.stands[0][1] - q.stands[0][0];
+  check(y(aOff) === 64 && y(bOff) === 64 && y(aOn) === 96 && y(bOn) === 96 && took(aOn) === 1 && took(bOn) === 1, 'Castle: the two potions of the throne room\'s aisles are under the platforms (64, their top is 96) in the original, and stand on them and are taken with the fix', J([aOff, bOff, aOn, bOn]));
+  check(yOff && yOff.bridge[1] === 1 && y(yOff) < 230 && took(yOff) === 0 && y(yOn) >= 528 && took(yOn) === 1 && down && y(down) < 230, 'Graveyard: the potion of the first drawbridge lies in the depth (200) in the original; with the fix it is on the deck (528) once the bridge is up, and is taken there', J([yOff, yOn, down]));
+}));
+if (wants('shotSkip')) jobs.push(Promise.all([['4', 'cam_firelab04'], ['3', 'draaicam1'], ['4', 'anim_cam01', '--until', '1']].map(([w, shot, ...more]) => Promise.all([fx('shot', ['--world', w, '--seconds', '200', '--shot', shot, '--skip', '1', ...more], 'shotSkip=0'), fx('shot', ['--world', w, '--seconds', '200', '--shot', shot, '--skip', '1', ...more], 'on')]))).then((r) => {
+  const held = (q) => q && [7, 8, 10].includes(q.during[0]) && q.during[2] === 1 && q.cut === 0;
+  check(r.slice(0, 2).every(([off]) => held(off) && off.taken === 0 && off.passes > 300), 'original: a camera shot of the Caves and one of the Graveyard hold RedCat for seconds without a cutscene, and a skip is refused', J(r.map((q) => q[0])));
+  check(r.every(([, on]) => held(on) && on.offered && on.taken === 1 && on.lost === 0 && on.skip[0] === 'done' && on.passes < 80 && [5, 6].includes(on.after[0]) && on.after[2] === 0 && on.lostAfter === 2), 'fix: each is skipped (the chain of anim_cam01 as one), RedCat takes no damage meanwhile and has the controls afterwards', J(r.map((q) => q[1])));
+}));
+if (wants('towerSecrets')) jobs.push(Promise.all([pair('secrets', 'towerSecrets', ['--world', '5', '--seconds', '120']), fx('secrets', ['--world', '5', '--seconds', '120', '--order', 'back'], 'on')]).then(([[off, on], back]) => {
+  check(off && J(off.after) === '[[0,0],[0,0]]' && on && on.after[0][1] === 1 && back && back.after[1][1] === 1, 'Tower: each of the two side rooms is counted as a secret by the game itself when RedCat arrives in it (0 of them in the original)', J([off, on, back]));
+}));
+if (wants('enemyTotals') || wants('towerSecrets')) jobs.push(Promise.all(['off', 'on'].map((f) => Promise.all([1, 2, 3, 4, 5].map((w) => fx('results', ['--world', String(w), '--seconds', '90', ...(w === 5 ? ['--visit', '1'] : [])], f))))).then(([off, on]) => {
+  const objects = (q) => J(q.map((r) => r && r.enemies)), col = (q, c) => J(q.map((r) => r && r.screen[c]));
+  check(objects(off) === '[4,40,59,43,16]' && objects(on) === '[4,40,59,43,16]', 'the five worlds hold 4, 40, 59, 43 and 16 enemy objects', objects(off) + ' ' + objects(on));
+  check(col(off, 'enemies') === '[[0,4],[0,40],[0,59],[0,42],[0,11]]', 'original: the results screen says 42 in the Caves and 11 in the Tower (and 59 in the Graveyard)', col(off, 'enemies'));
+  check(col(on, 'enemies') === '[[0,4],[0,40],[0,59],[0,43],[0,16]]', 'fix: the total on the results screen is the number of enemies in every world', col(on, 'enemies'));
+  check(col(off, 'secrets') === '[[0,0],[0,5],[0,4],[0,4],[0,0]]' && col(on, 'secrets') === '[[0,0],[0,5],[0,4],[0,4],[2,2]]', 'secrets on the results screen: the Tower 2 of 2 after both side rooms (0 of 0 in the original), the other worlds as they were', col(off, 'secrets') + ' ' + col(on, 'secrets'));
+}));
+// every enemy killed, one after another; the Tower alone unless asked for (--only kills: all five worlds)
+if (wants('kills')) jobs.push(Promise.all([[5, 1], ...(only ? [[1, 1], [2, 4], [3, 4], [4, 4]] : [])].map(([w, parts]) => Promise.all(Array.from({ length: parts }, (_, j) => fx('kills', ['--world', String(w), '--seconds', '400', '--part', String(j), '--parts', String(parts)], 'on'))).then((r) => {
+  const sum = (c) => r.reduce((a, q) => a + (q ? q[c] : NaN), 0);
+  check(sum('tried') === [4, 40, 59, 43, 16][w - 1] && sum('counted') === sum('tried'), `world ${w}: each enemy, killed after it noticed RedCat, puts the game's kill counter up by one`, J([sum('tried'), sum('counted'), r.flatMap((q) => (q ? q.wrong : ['no result']))]));
+}))));
+if (wants('enemyTouch')) jobs.push(Promise.all([['4', 'ghost01'], ['3', 'ghost2']].map(([w, enemy]) => { const a = ['--world', w, '--seconds', '120', '--enemy', enemy]; return Promise.all([node(['--plugin', 'tools/fixes-plugin.mjs', '--fx', 'touch', '--fixes', 'enemyTouch=0', ...a]), fx('touch', a, 'on')]); })).then((r) => {
+  check(r.every(([off]) => /main loop left by \S*CDaviException/.test(off) && !/^\[fx\]/m.test(off)), 'original: touching an enemy that has no target yet ends the game with an error (Caves ghost01, Graveyard ghost2)', J(r.map((q) => (/main loop left by.*/.exec(q[0]) || ['no error'])[0])));
+  check(r.every(([, on]) => on && on.touches > 0 && on.target === 1), 'fix: the touch does nothing, the enemy notices RedCat at its next look and the game goes on', J(r.map((q) => q[1])));
+}));
+
+if (wants('bossMusic')) jobs.push(Promise.all([['1', 'brutus', '2396,-116,-1375', 'endbosses.wav'], ['2', 'Max', '-79,113,-2591', 'spookkort1.wav'], ['3', 'bonecollector', '-1684,184,3404', 'endbosses.wav'], ['4', 'Max', '1,41,-2063', 'spookkort1.wav'], ['5', 'The_Witch', '-2,2426,168', 'spookkort5.wav']].map(([w, boss, at, file]) => fx('bossfight', ['--world', w, '--seconds', '200', '--boss', boss, '--at', at], 'on').then((q) => [q, file]))
+  .concat([['1', 'froga'], ['2', 'spider01'], ['3', 'frog01'], ['4', 'spider11'], ['5', 'bat01']].map(([w, enemy]) => pair('fight', 'bossMusic', ['--world', w, '--seconds', '200', '--enemy', enemy])))).then((r) => {
+  check(r.slice(0, 5).every(([q, file]) => q && q.special && J(q.files) === J([file])), 'each end boss, switched on beside RedCat, starts its own music: Endbosses (Brutus, twice), spookkort1 (Max, twice), spookkort5 (the witch)', J(r.slice(0, 5)));
+  check(r.slice(5).every(([, on]) => on && on.enemy.length === 1 && on.enemy[0][0] === 'spookkort3.wav' && /^level/.test(on.after[0][0])), 'an ordinary enemy starts spookkort3 in all five worlds, and the level\'s music comes back', J(r.slice(5).map((q) => q[1] && q[1].enemy)));
+  check(r.slice(5, 8).every(([off]) => off && off.enemy[0][0] === 'endbosses.wav') && r.slice(8).every(([off]) => off && off.enemy[0][0] === 'spookkort3.wav' && off.boss[0][0] === 'endbosses.wav'), 'original: Endbosses for every enemy of the first three worlds and for every boss', J(r.slice(5).map((q) => q[0] && [q[0].enemy, q[0].boss])));
+}));
+if (wants('potionGates')) jobs.push(Promise.all([['2', 'doorendboss01', '-80,110,-2100'], ['4', 'door_left_endbattle', '20,30,-1320']].map(([w, door, at]) => Promise.all([pair('gate', 'potionGates', ['--world', w, '--seconds', '120', '--door', door, '--at', at]), w === '2' ? fx('gate', ['--world', w, '--seconds', '120', '--door', door, '--at', '-80,38.2,-2100', '--skill', '3'], 'on') : fx('gate', ['--world', w, '--seconds', '120', '--door', door, '--at', at, '--potions', '100'], 'on')]))).then((r) => {
+  check(r.every(([[off]]) => off && off.found && off.opened), 'original: without potions the doors to Max open for a RedCat who jumps in front of them (Castle) or walks up (Caves)', J(r.map((q) => q[0][0])));
+  check(r.every(([[, on], ok]) => on && !on.opened && on.before[1] === 1 && ok && ok.opened), 'fix: they are locked, and open with the flower\'s skill (Castle, standing in front) or enough potions (Caves)', J(r.map((q) => [q[0][1], q[1]])));
+}));
+if (wants('castleExit')) jobs.push(pair('gate', 'castleExit', ['--world', '2', '--seconds', '200', '--door', 'doorendlvl01', '--at', '-98,190,-3240', '--boss', 'Max', '--away', '-79,100,-2500']).then(([off, on]) => {
+  check(off && off.opened && off.health[0] > 0 && on && !on.opened && on.beforeBoss[1] === 1 && on.end[0] === 6 && on.end[1] === 0, 'Castle: the door to the mirror opens at a touch with Max alive in the original; with the fix it is locked until he is beaten', J([off, on]));
+}));
+if (wants('cavesExit')) jobs.push(pair('gate', 'cavesExit', ['--world', '4', '--seconds', '200', '--door', 'door_left_to_tower', '--at', '20,30,-2900', '--boss', 'Max', '--away', '0,30,-2500']).then(([off, on]) => {
+  check(off && off.afterBoss[0] === 1 && on && on.beforeBoss[0] === 1 && on.afterBoss[0] === 6 && on.end[0] === 6, 'Caves: after Max the door to the Tower stays shut until RedCat walks up to it in the original; with the fix it opens by itself and stays open', J([off, on]));
+}));
 if (wants('wallTrim')) jobs.push(pair('trim', 'wallTrim', ['--world', '3', '--seconds', '120']).then(([off, on]) => {
   check(off && off.perFrame === 0 && on && on.perFrame === 2 && on.handles >= 1, 'the Graveyard\'s two wall strips: found by the gates\' bitmap, two world polygons a frame drawn with every texel; none with the fix off', J([off, on]));
 }));
@@ -130,11 +183,13 @@ if (wants('handTorches') || wants('state')) jobs.push((async () => {
   const [c2, y2, yOff] = await Promise.all([run(['--world', '1', '--restore', sc]), run(['--world', '5', '--restore', sy]), run(['--world', '3', '--at', '1616,65,3410', '--save-at', '900', '--state', path.join(OUT, 'torch-yard-off.bin'), '--fixes', 'handTorches=0'])]);
   check(!!c1 && c1 === c2 && !!y1 && y1 === y2 && !!yOff && yOff !== y1, 'hand torches in view (Castle: the host\'s flames; Graveyard: moved flames and lights): the restored game equals the game that went on, and the flag shows in the memory', `Castle ${c1} ${c2}; Graveyard ${y1} ${y2}, flag off ${yOff}`);
 })());
+// the fight music of the Forest and of the Castle that bossMusic replaced: their channels go at once, not at the next world
+const REPLACED = 2;
 if (wants('soundRelease')) jobs.push(pair('sounds', 'soundRelease', ['--world', '1', '--seconds', '200']).then(([off, on]) => {
   const MB = 1048576;
   check(off && off.before.loose === 0 && off.after.loose > 5 && off.after.looseBytes > 2 * MB && off.after.music.some(([use, playing]) => use === 1 && !playing) && off.later.heap > off.before.heap + 15 * MB && off.stats.sounds === 0,
     'original: after the change from the Forest to the Castle the sound manager holds channels no definition refers to, the Forest\'s music is still in the music list with nothing else referring to it, and the heap is over 15 MB larger', J(off));
-  check(on && on.after.loose === 0 && on.after.channels === on.after.defs && on.after.count === on.after.channels && on.after.music.every(([use, playing]) => use > 1 || playing) && on.stats.music >= 1 && on.stats.sounds === off.after.loose + on.stats.music && on.later.heap < off.later.heap - 10 * MB && on.later.heap < on.before.heap + 10 * MB,
+  check(on && on.after.loose === 0 && on.after.channels === on.after.defs && on.after.count === on.after.channels && on.after.music.every(([use, playing]) => use > 1 || playing) && on.stats.music >= 1 && on.stats.sounds === off.after.loose + on.stats.music + REPLACED && on.later.heap < off.later.heap - 10 * MB && on.later.heap < on.before.heap + 10 * MB,
     'fix: every channel has its definition, the music list holds only what is referred to or playing, and the heap is over 10 MB smaller than the original\'s', J(on));
 }));
 if (wants('state')) jobs.push((async () => {
@@ -160,7 +215,7 @@ if (wants('skyBackdrop') || wants('smoothSprites') || wants('hudShape') || wants
   const a = ['--plugin', 'tools/fixes-plugin.mjs', '--fx', 'looker', '--save-at', '900', '--hash-after', '300'];
   const [on, off] = await Promise.all([node([...a, '--state', path.join(OUT, 'pic-on.bin')]), node([...a, '--state', path.join(OUT, 'pic-off.bin'), '--fixes', 'skyBackdrop=0,smoothSprites=0'])]);
   const q = seen(on), r = seen(off);
-  check(hash(on) === '3cf0acad' && hash(off) === hash(on) && !!q && !!r && q.sky > 100 && q.smoothed > 0 && r.sky === 0 && r.smoothed === 0, 'skyBackdrop and smoothSprites on or off: the same game memory (3cf0acad), while the driver drew the sky backdrop and smoothed textures only with them on', `${hash(on)} ${hash(off)}; on ${J(q)}, off ${J(r)}`);
+  check(hash(on) === 'e2c2bcda' && hash(off) === hash(on) && !!q && !!r && q.sky > 100 && q.smoothed > 0 && r.sky === 0 && r.smoothed === 0, 'skyBackdrop and smoothSprites on or off: the same game memory (e2c2bcda), while the driver drew the sky backdrop and smoothed textures only with them on', `${hash(on)} ${hash(off)}; on ${J(q)}, off ${J(r)}`);
   // hudShape (gdriver.js, RenderMiscTexturePoly): nothing to do in a 4:3 mode; in a mode of 854 x 480 the driver gives
   // the 2D bitmaps another width in its own copy, and the game's memory is the one of that mode without the flag
   check(!!q && q.reshaped === 0 && q.bitmaps > 100 && q.strangers === 0, 'hudShape in a 4:3 mode: the driver knows the 2D bitmaps by the game\'s stack and changes none', J(q));

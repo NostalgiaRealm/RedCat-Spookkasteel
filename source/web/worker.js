@@ -283,7 +283,7 @@ async function start(init) {
         else if (++skipPasses === SLOW_AFTER) skipSlow = (performance.now() - skipFrom) / SLOW_AFTER * SLOW_PASSES > SLOW_MS;
         skipClock += step; render.thin = !!(skip && skip.active);
       } else if (skipClock !== null) { t0 = performance.now() - pausedTotal - skipClock; skipClock = null; render.thin = false; skipSlow = false; }
-      if (skip) { const own = game.host.mainLoop && game.host.mainLoop.frames >= 2; Atomics.store(ctrl, CTRL.SCENE, skip.scene() | (skip.active ? 4 : 0) | (own ? 8 | (ownLoop(game.m, game.host.mainLoop) << 4) : 0) | (skipSlow && skip.active ? 64 : 0));      // 8: a second frame in one pass, the game is in a loop of its own (its menu, its pause; mainloop.js)
+      if (skip) { const own = game.host.mainLoop && game.host.mainLoop.frames >= 2; Atomics.store(ctrl, CTRL.SCENE, skip.scene() | (skip.shotNow() ? 128 : 0) | (skip.active ? 4 : 0) | (own ? 8 | (ownLoop(game.m, game.host.mainLoop) << 4) : 0) | (skipSlow && skip.active ? 64 : 0));      // 8: a second frame in one pass, the game is in a loop of its own (its menu, its pause; mainloop.js)
         Atomics.store(ctrl, CTRL.GSTATE, skip.gameState()); }
       if (shape) { const size = shape.size(); Atomics.store(ctrl, CTRL.MODE_W, size[0]); Atomics.store(ctrl, CTRL.MODE_H, size[1]); }
       const t1 = performance.now();

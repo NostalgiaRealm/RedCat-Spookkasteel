@@ -22,7 +22,7 @@ Public tools: Node.js 22.12 or newer (24 is used here) with npm; Python 3.10 or 
 Android app, a JDK 21 (Eclipse Temurin) and the Android SDK (below).
 
 ```bash
-git clone --branch v2.0.3 https://github.com/NostalgiaRealm/RedCat-Spookkasteel.git
+git clone --branch v2.0.4 https://github.com/NostalgiaRealm/RedCat-Spookkasteel.git
 cd RedCat-Spookkasteel
 npm ci
 python3 -m venv .venv && .venv/bin/pip install -r tools/recomp/requirements.txt

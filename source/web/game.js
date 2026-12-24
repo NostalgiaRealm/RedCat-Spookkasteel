@@ -1317,15 +1317,15 @@ export const game = {
     label(action) { return bindingLabel(binds[action]); },
   },
   /**
-   * What the game thread said at its last frame: cut 0 none, 1 bars coming, 2 a scene runs, 3 bars going; skipping; state 3 a world, 4 the results
+   * What the game thread said at its last frame: cut 0 none, 1 bars coming, 2 a scene runs, 3 bars going; shot: no scene, but a camera shot that holds RedCat; skipping; state 3 a world, 4 the results
    * screen, 7 the retry screen. held: a skip is over and the picture is still the scene's last (the game after it is not drawn yet). slow: the skip
    * that runs takes long on this device (the game thread's estimate from its first passes, or 250 ms went by since it was asked for).
    */
-  scene() { const s = ctrl && game.running ? Atomics.load(ctrl, CTRL.SCENE) : 0, skips = (s & 4) !== 0 || skipAsked; return { cut: s & 3, skipping: skips, held: held(), slow: skips && ((s & 64) !== 0 || performance.now() - skipSince > 250), nested: (s & 8) !== 0, own: (s & 8) ? ['', 'menu', 'pause', 'retry'][(s >> 4) & 3] : '', state: ctrl && game.running ? Atomics.load(ctrl, CTRL.GSTATE) : 0 }; },
+  scene() { const s = ctrl && game.running ? Atomics.load(ctrl, CTRL.SCENE) : 0, skips = (s & 4) !== 0 || skipAsked; return { cut: s & 3, shot: (s & 128) !== 0, skipping: skips, held: held(), slow: skips && ((s & 64) !== 0 || performance.now() - skipSince > 250), nested: (s & 8) !== 0, own: (s & 8) ? ['', 'menu', 'pause', 'retry'][(s >> 4) & 3] : '', state: ctrl && game.running ? Atomics.load(ctrl, CTRL.GSTATE) : 0 }; },
   /** Skips the scene that runs: the game plays it to its end without a new picture, sound or waiting (source/host/skip.js). False when there is none. */
   skipScene() {
     const s = game.scene();
-    if (!game.running || paused() || s.skipping || !(s.cut === 1 || s.cut === 2)) return false;
+    if (!game.running || paused() || s.skipping || !(s.cut === 1 || s.cut === 2 || s.shot)) return false;
     letGo();          // nobody is at the keys while it runs
     skipAsked = true; skipSince = performance.now(); heldFor = null;
     sceneCover(true);          // silent from here on, and the picture stands still, until the game thread answers

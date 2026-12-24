@@ -42,7 +42,8 @@ async function smoke(w) {
   let control = false;
   for (let k = 0; k < 90 && !control; k++) {
     if (await page.evaluate(() => !!window.__crash)) break;
-    control = await inControl();
+    // twice, two seconds apart and with no scene: the game reports control for a moment before an opening scene begins
+    if (await inControl()) { await page.waitForTimeout(2000); control = await inControl() && await page.evaluate(() => window.RecompGame.scene().cut === 0); }
     if (control) break;
     // a scene: the port's skip (hold E two seconds), as a player would
     if (k >= 6 && k % 6 === 0 && await page.evaluate(() => { const g = window.RecompGame; return !!(g && g.running && g.scene && (g.scene().cut === 1 || g.scene().cut === 2) && !g.scene().nested); })) {
@@ -64,7 +65,7 @@ async function smoke(w) {
   await page.keyboard.down('ArrowUp');
   for (let k = 0; k < 20; k++) { await page.waitForTimeout(100); speed = Math.max(speed, await page.evaluate(() => (window.RecompGame.stats && window.RecompGame.stats.speed) || 0)); }
   await page.keyboard.up('ArrowUp');
-  check(speed > 20, `${name}: Up moves RedCat`, `speed up to ${speed}`);
+  check(speed > 100, `${name}: Up moves RedCat`, `speed up to ${speed}`);
   await page.waitForTimeout(500);
   check(problems.length === 0 && await page.evaluate(() => window.RecompGame.running && !window.__crash), `${name}: still running, no error on the page`, problems.slice(0, 3).join(' | '));
   check(elsewhere.length === 0, `${name}: every file from ${origin}`, elsewhere.length ? elsewhere.slice(0, 3).join(' | ') : `${fromHere} answers`);

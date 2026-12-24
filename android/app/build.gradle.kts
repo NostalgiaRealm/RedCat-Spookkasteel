@@ -46,8 +46,8 @@ android {
         applicationId = "com.nostalgiarealm.redcatspookkasteel"
         minSdk = 29
         targetSdk = 36
-        versionCode = 23
-        versionName = "2.0.3"
+        versionCode = 24
+        versionName = "2.0.4"
         ndk { abiFilters += geckoAbi }
     }
 

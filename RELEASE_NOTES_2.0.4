@@ -1,0 +1,73 @@
+Version 2.0.4 follows a player's list of things that were already wrong or awkward in the original game: potions nobody could find, enemy totals that did not add up, a maze that stayed shut. All 162 enemies were counted, reached and beaten. Players, settings and saved places from 2.0.0 to 2.0.3 are kept.
+
+## Changes
+
+- **Boss doors need the potions.** In the Castle and the Caves the doors to Max stay locked until the potions' skill has been earned. In the original they opened without it.
+- **The way out comes after the boss.**
+  - Castle: the door to the mirror stays locked until Max is beaten.
+  - Caves: once Max is beaten, the doors to the Tower open by themselves and stay open.
+- **More to skip.** Camera shots of three seconds or longer in the Caves and the Graveyard can be skipped with "Overslaan" or by holding E. So far only real cutscenes could.
+- **Tower secrets:** the two side rooms count as secrets, so the results screen shows a total of 2 instead of 0.
+- **Fight music:** `spookkort3` for ordinary enemies, `Endbosses` for Brutus, `spookkort1` for Max and `spookkort5` for Grizella. The original used `Endbosses` nearly everywhere.
+
+Each change can be switched off on its own; the names are in `docs/intentional-differences.md`. Adding `?fixes=off` to the address switches off all of the port's fixes and gives the original's behaviour.
+
+## Fixes
+
+All of these faults are in the original game too.
+
+- **Graveyard maze:** it stayed shut after it had been finished, with a potion out of reach. It can now be entered any number of times. The fix in 2.0 covered only an unfinished maze.
+- **Potions out of sight:** the Castle's last two potions lay underneath the platforms in the throne room and are now on top of them. The Graveyard potion that fell into the depth now lies on its drawbridge.
+- **Enemy totals:** the results screen shows 43 for the Caves (was 42) and 16 for the Tower (was 11).
+- **A crash:** touching an enemy that had not noticed RedCat yet could end the game with "Er is een onverwachte fout opgetreden in RedCat". Found while counting the enemies.
+
+## The Enemies
+
+| World | Enemies | Results screen in the original | How they are reached |
+|---|---|---|---|
+| Forest | 4 | 4 | the plant from the start; the 2 frogs and Brutus further on |
+| Castle | 40 | 40 | 36 along the normal way, 4 behind two secret doors |
+| Graveyard | 59 | 59 | 28 along the lower part and the mausoleum, 27 further on, 4 bats from the ferries |
+| Caves | 43 | 42 | 20 around the main hall, Earth and Max, 13 in Water, 7 in Air, 3 over Fire's turning platform and bridges |
+| Tower | 16 | 11 | 10 at the bottom, 5 gargoyles through the teleporters, Grizella |
+
+That makes 162, the same on every difficulty. **No enemy was found that cannot be reached or beaten.**
+
+An enemy only counts when it has noticed RedCat. One that is beaten unnoticed is missing from the results.
+
+**Easy to miss** (as in the original, not changed):
+
+- **Forest:** the plant in the maze. No way back to it was found from the end of the level.
+- **Castle:**
+  - 3 knights behind a secret door, which opens when RedCat walks into it.
+  - 1 spider behind another secret door.
+- **Graveyard:**
+  - 3 zombies climb out of their graves only when RedCat walks past them, north of the rafts.
+  - 1 zombie comes out only when the hidden switch in an opened grave is touched.
+  - 3 enemies form a chain that starts with a zombie: each appears only after the one before it is beaten.
+  - The door to Brutus shuts for good, so beat the others first.
+- **Tower:** the 5 bats and 5 guards at the bottom. The teleporters only lead up.
+
+The Caves' ceiling spiders are best shot from a little to the side, not from right underneath.
+
+Every enemy with its place, what brings it out and where it was beaten from: `docs/research/enemies.md`.
+
+## Tested and Not Tested
+
+- **Tested:**
+  - **Enemy count:** the level files, the running levels and the game's own kill counter agree for all 162. Nothing disappears or counts by itself in 150 seconds of standing still.
+  - **Enemy fights:** all 162 beaten with RedCat's own shots, bosses included. The test put RedCat in reachable places and kept him alive.
+  - **Enemy reach:** a map of where RedCat can get, made with the game's own collision and a normal jump. Lifts, ferries, wind and water are covered by the older JavaScript version's run with ordinary keys.
+  - **Forest:** played from a new adventure to the mirror with keys only, all 15 potions, one death and retry, on into the Castle.
+  - **Castle, Graveyard, Caves and Tower:** entered briefly in Chromium, Firefox and WebKit: control, picture, sound and walking.
+  - **Shared parts:** menus, players, settings, saves, touch, overlaps on screen, skipping, sound memory and a host with a request limit.
+  - **Upgrade from 2.0.3:** rehearsed on a local copy of the website for a returning player and for a tab left open. Players, settings and saved places are kept.
+  - **Desktop:** the Linux x64 version starts a world and closes; the Windows x64 version shows its first screen under Wine.
+  - **Android:** the test build runs at 60 fps on an Android 15 emulator, upright and on its side.
+- **Not tested:**
+  - A world played from start to finish with every enemy beaten in one go.
+  - The other four worlds played through with these changes.
+  - How hard the fights are.
+  - Real Safari, macOS, Windows on real hardware, the arm64 packages and a real Android phone.
+- **Unresolved:** the player remembered 55 enemies in the Graveyard. The original's results screen says 59 here too, and there are 59. An unpatched CD was not available to compare.
+- **Known:** a small leak of the original remains, 0.6 to 1.5 MB per world change, with room for many world changes in one session.

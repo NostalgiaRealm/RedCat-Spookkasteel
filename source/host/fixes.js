@@ -11,6 +11,7 @@
 //   flightSafe        the same byte while free flight is on; leaving free flight looks for a free place (cheats.js)
 //   fractionalDamage  the host guard in front of the damage dispatch 0x503FC0 (it has a try block, so
 //                     it already runs behind a host thunk: no change to the game module)
+//   enemyTouch        the same way, in front of the collision dispatch 0x503180
 //   mazeReset         between two passes, with the game's own script methods
 //   doorSound         host hook on CAdamDoorModel's sound choice 0x4CC140
 //   towerFire         host hook on the sound system's 3D helper 0x54E750
@@ -25,6 +26,11 @@
 //                     list erase and its own "remove unused sound definitions" for the music list it never empties, then
 //                     what Genesis3D's geSound_FreeSoundDef does for every sound nothing refers to any more (that function
 //                     is not in the module: the game never frees a sound before it ends)
+//   reachPotions, bossMusic, towerSecrets, potionGates, castleExit, cavesExit
+//                     between two passes, by the state of the game's own objects (rules, below); these and
+//                     mazeReset follow the list a player sent on 2026-12-24 (original-fixes.md 12)
+//   enemyTotals       Settings\\Game.ini, written before the game starts
+//   shotSkip          skip.js: camera shots outside a cutscene can be skipped as well
 //   hudShape          the render driver only (gdriver.js, RenderMiscTexturePoly): its own copy of a 2D bitmap's corners
 //
 // With every flag off the host calls the original bodies and nothing else: the README save-state
@@ -32,7 +38,7 @@
 
 /** The flags, in the order of their numbers on the wire (SET.FIX in source/web/shared.js). true = as the JavaScript port shipped it. */
 export const FIX_DEFAULTS = {
-  mazeReset: true,          // Graveyard: an unfinished hedge maze starts over when RedCat comes back from a death
+  mazeReset: true,          // Graveyard: the hedge maze starts over when RedCat comes back from a death or has left it, finished or not
   bigBeng: true,            // Caves: the fairy at trigger_cuts04 gives the super shot (RcEnableSkill 4 -> 2)
   cavesStartSkill: true,    // Snelspel in the Caves starts without the super shot (StandardSkill 7 -> 3)
   cutsceneProtect: true,    // no damage while a cutscene has the controls
@@ -47,6 +53,15 @@ export const FIX_DEFAULTS = {
   smoothSprites: true,      // picture only: the sixteen levels of a 4444 texture's channels are smoothed (the fairy's halo has no stepped edge)
   hudShape: true,           // picture only: on a screen that is not 4:3 the HUD and the other 2D bitmaps keep their 4:3 width (left group left, right group right)
   soundRelease: true,       // memory: the sounds and the music of a world that was left are freed (the original keeps every one until the game ends)
+  reachPotions: true,       // Castle: two potions inside the platforms of the throne room's aisles stand on them; Graveyard: one in the depth lies on its drawbridge
+  shotSkip: true,           // camera shots that hold RedCat without a cutscene (Caves, Graveyard) can be skipped too (skip.js)
+  towerSecrets: true,       // Tower: the two side rooms count as two secrets
+  enemyTotals: true,        // results: Caves 43 and Tower 16 enemies, what the levels hold, counted at run time (42 and 11 in Game.ini)
+  bossMusic: true,          // spookkort3 for ordinary enemies, Endbosses for Brutus, spookkort1 for Max, spookkort5 for the witch
+  potionGates: true,        // Castle, Caves: the doors to Max stay locked without enough potions
+  castleExit: true,         // Castle: the door to the mirror stays locked until Max is beaten
+  cavesExit: true,          // Caves: the door to the Tower opens by itself, and stays open, when Max is beaten
+  enemyTouch: true,         // touching an enemy that has not noticed RedCat yet no longer ends the game with an error
 };
 export const FIX_NAMES = Object.keys(FIX_DEFAULTS);
 
@@ -79,7 +94,8 @@ export function applyFixFiles(vfs, dir, flags, setIni) {
   }
   // Always written: the file is kept between visits, so a flag switched off must put the 7 back.
   const ini = (dir + '\\SETTINGS\\GAME.INI').toUpperCase();
-  if (vfs.readAll(ini)) setIni(vfs, ini, [['sublevel1_4', 'StandardSkill', flags.cavesStartSkill ? 3 : 7]]);
+  if (vfs.readAll(ini)) setIni(vfs, ini, [['sublevel1_4', 'StandardSkill', flags.cavesStartSkill ? 3 : 7],
+    ['sublevel1_4', 'NrEnemies', flags.enemyTotals ? 43 : 42], ['sublevel1_5', 'NrEnemies', flags.enemyTotals ? 16 : 11]]);
 }
 
 // ---- in the game ---------------------------------------------------------------------------------
@@ -87,6 +103,7 @@ const APP = 0x006B915C, ENGINE = 0x006C8DE0, GS_GAME = 3;
 const VT = { player: 0x0064C430, props: 0x0064C5FC, trigger: 0x0064F078, controller: 0x0064F014, door: 0x0064EEB8 };
 const DISPATCH = 0x00503FC0;                        // damage dispatch: thiscall(target, float damage, source, float* pos), ret 0xC
 const HURT_CELL = [0x004AF180, 0x004AFFE6];         // the explosion's hurt cell: its two calls of the dispatch return to 0x4AF5F0 and 0x4AFF6B
+const ENEMY_TOUCH = [0x00427D30, 0x00414D00, 0x0042DD80];   // the collision methods (vtable slot 4) of the moving enemies
 const ENEMY_HIT = 0x004232A0;                     // CRcEnemy's damage receiver (vtable slot 7 of all twenty enemy classes): health (int, +0x178) -= ftol(damage)
 const FIND = 0x004F4C30;                            // thiscall(sublevel, std::string* name) -> game object with that DaviName, or 0
 
@@ -101,7 +118,7 @@ export function installFixes(m, host) {
       flags[name] = !!on;
       if (name === 'smoothSprites' && host.gdriver) host.gdriver.reupload();          // the renderer's textures were made the other way
     },
-    stats: { doses: 0, kept: 0, doors: 0, fire: 0, mazeResets: 0, protectedPasses: 0, pageShown: 0, musicReleased: 0, soundsReleased: 0, soundBytesReleased: 0 },
+    stats: { doses: 0, kept: 0, doors: 0, fire: 0, mazeResets: 0, protectedPasses: 0, pageShown: 0, musicReleased: 0, soundsReleased: 0, soundBytesReleased: 0, potionsMoved: 0, locks: 0, touches: 0 },
     remainders: new Map(),          // fractionalDamage: target object -> [what is still owed, virtual time of the last dose]
   };
   const chain = () => {
@@ -182,6 +199,24 @@ export function installFixes(m, host) {
     };
   } else host.log('fixes: no host guard on 0x503FC0 in this build, explosion damage stays the original\'s');
 
+  // -- enemyTouch ----------------------------------------------------------------------------------
+  // The collision methods of the moving enemies (0x427D30, 0x414D00, 0x42DD80) do something only when the
+  // enemy's target touches them. The byte +0x170 says that the target is RedCat; without it they compare with
+  // the target object +0xF8 and do not look whether there is one. An enemy that is switched on and has not
+  // noticed RedCat yet (it looks once in about 13 passes) has none: the smart pointer's assertion throws, nothing
+  // on the way catches it, and the game ends with "Er is een onverwachte fout opgetreden in RedCat". No target
+  // is nobody, so such a touch does nothing here; the enemy notices RedCat at its next look.
+  const touch = m.meta.hooks && m.meta.hooks['eh_00503180'];
+  if (touch) {
+    const inner = m.thunks[touch.id];
+    m.thunks[touch.id] = (esp, ecx, edx, eax) => {
+      const o = ecx >>> 0;
+      if (flags.enemyTouch && o && !u32[(o + 0xF4) >> 2] && ENEMY_TOUCH.includes(u32[(u32[o >> 2] + 0x10) >> 2])
+        && !u8[o + 0x170] && !u32[(o + 0xF8) >> 2]) { api.stats.touches++; return 0; }
+      return inner(esp, ecx, edx, eax);
+    };
+  } else host.log('fixes: no host guard on 0x503180 in this build, touching an unaware enemy stays the original\'s');
+
   // -- cutsceneProtect, flightSafe -----------------------------------------------------------------
   // The original's god mode is the byte props+0x14: ChangeHealth 0x439BF0 refuses every loss that is
   // not forced while it is not 0 (Kill 0x4DD1A0 and the script's KillPlayer are forced), and the
@@ -208,7 +243,7 @@ export function installFixes(m, host) {
     }
     const at = k.props + 0x14;
     let b = u8[at];
-    const cutscene = flags.cutsceneProtect && k.state === GS_GAME && i32[(k.player + 0x300) >> 2] !== 0;
+    const cutscene = flags.cutsceneProtect && k.state === GS_GAME && (i32[(k.player + 0x300) >> 2] !== 0 || !!(host.skip && host.skip.active && host.skip.shot));
     const flying = flags.flightSafe && !!k.engine && u8[k.engine + 0x48] === 0;
     const want = cutscene || flying;
     // A 0 or 1 in place of what the host wrote, after a pass in which the game was inside one of its own loops,
@@ -222,6 +257,7 @@ export function installFixes(m, host) {
     if (next !== u8[at]) u8[at] = next;
     wrote = next; wroteAt = at;
   };
+  api.protect = protect;
   // Leaving free flight. The original switches collision back on wherever RedCat is. The engine's box
   // sweep (geWorld_Collision 0x5B7D80, as the camera lift uses it) only reports going INTO something
   // solid: from inside solid, or from outside the level, it reports nothing, or an impact that is not
@@ -282,34 +318,167 @@ export function installFixes(m, host) {
   // The Graveyard's hedge maze (lvl02a) is five triggers with MaxTriggerTimes 1, four hedge
   // controllers that run once, and a hedge door. The level's OnPlayerRespawnCommand is empty and
   // the engine resets nothing when RedCat comes back from a death (run: counts still 1, hedges
-  // still at the end of their motions), so a second walk through the maze opens nothing. When he
-  // is alive again after a death and the maze was not finished, the ten objects get what a level
-  // script could have given them: the game's own Reset (the script procedure, vtable slot 23 of
-  // each model class: 0x4D5080 trigger, 0x4D3140 controller, 0x4CE200 door) and their authored
-  // enabled state (SetEnabled 0x502350). A finished maze (the green lamp on, the exit sequence
-  // started, the exit door not closed) is left alone, and so is everything else in the level.
+  // still at the end of their motions), so a second walk through the maze opens nothing: heg1 stands
+  // across the way in. The ten objects then get what a level script could have given them: the
+  // game's own Reset (the script procedure, vtable slot 23 of each model class: 0x4D5080 trigger,
+  // 0x4D3140 controller, 0x4CE200 door) and their authored enabled state (SetEnabled 0x502350):
+  //  - when RedCat is alive again after a death, and
+  //  - when he is outside the maze while one of its triggers is used up.
+  // Until 2.0.3 a finished maze (the button pressed) was left alone; a death at the exploding crate
+  // behind the button then left the potion there out of reach. The button, its lamp, the exit door,
+  // heg7 (it closes an alcove), the crate and heg8 behind it are still left as they are: the way
+  // through is the same as the first time, and from the exit back to the entrance nothing locks
+  // RedCat in (original-fixes.md 1).
   const MAZE = [['heg1_trigger_mc', VT.trigger, 1], ['heg3_trigger1_mc', VT.trigger, 1], ['heg3_trigger2_mc', VT.trigger, 0], ['heg2_closetrigger_mc', VT.trigger, 1], ['heg5_trigger_mc', VT.trigger, 1],
     ['heg1_mc', VT.controller, 0], ['heg3_mc', VT.controller, 0], ['heg4_mc', VT.controller, 0], ['heg5_mc', VT.controller, 0], ['heg2_mc', VT.door, 1]];
+  const MAZE_BOX = [-1760, 440, -1656, -780, 760, -500];          // x, y, z from; x, y, z to: from the way in to the exit door
   const SET_ENABLED = 0x00502350;
   let deadIn = 0;                   // the sublevel RedCat was seen without health in
-  const mazeDone = (esp) => {
-    const lamp = find(esp, 'mazedeur1_groen'), seq = find(esp, 'mazedoortrigger'), exit = find(esp, 'mazedeur1_dm');
-    if (!lamp || !seq || !exit || u32[seq >> 2] !== VT.controller || u32[exit >> 2] !== VT.door) return true;      // not the level as shipped: hands off
-    return u8[lamp + 0x7C] !== 0 || u8[seq + 0x7C] !== 0 || f32[(seq + 0x100) >> 2] > 0 || i32[(exit + 0x16C) >> 2] !== 1;
+  const maze = (esp, k, at) => {
+    if (!(f32[(k.props + 0x3C) >> 2] > 0)) { deadIn = k.sub; return; }
+    const back = deadIn === k.sub;
+    deadIn = 0;
+    if (!flags.mazeReset || at !== 'lvl02a') return;
+    const x = f32[(k.player + 0x198) >> 2], y = f32[(k.player + 0x19C) >> 2], z = f32[(k.player + 0x1A0) >> 2], B = MAZE_BOX;
+    if (!back && x > B[0] && x < B[3] && y > B[1] && y < B[4] && z > B[2] && z < B[5]) return;
+    const objects = MAZE.map(([name, vt]) => named(esp, name, vt));
+    if (objects.some((o) => !o) || !objects.some((o, j) => MAZE[j][1] === VT.trigger && i32[(o + 0x174) >> 2] > 0)) return;
+    objects.forEach((o, j) => scratch(esp, () => { m.call(u32[(MAZE[j][1] + 23 * 4) >> 2], [], o); m.call(SET_ENABLED, [MAZE[j][2]], o); }));
+    api.stats.mazeResets++;
   };
-  api.mazeDone = mazeDone;
-  const maze = (esp) => {
+
+  // -- the rules of 2026-12-24 -----------------------------------------------------------------------
+  // Every rule looks at the game's own objects before every pass and puts right what is not as it should
+  // be, so it holds for a restored game of an older version too, and does nothing the second time.
+  // Objects are looked up once per sublevel; one that is gone (a class pointer that changed) is 0 from then on.
+  let cacheSub = 0;
+  const cache = new Map();
+  const named = (esp, name, vt) => {
+    let o = cache.get(name);
+    if (o === undefined) cache.set(name, o = find(esp, name));
+    if (o && vt && u32[o >> 2] !== vt) cache.set(name, o = 0);
+    return o;
+  };
+  const DOOR = { state: 0x16C, ask: 0x171, locked: 0x172, stay: 0x174, entity: 0x184 };           // CAdamDoorModel: state 1 closed ... 6 open; stay: ms it stays open, -1 for good
+  const lock = (door, on) => { if (door && i32[(door + DOOR.state) >> 2] === 1 && u8[door + DOOR.locked] !== (on ? 1 : 0)) { u8[door + DOOR.locked] = on ? 1 : 0; api.stats.locks++; } };
+  /** An end boss (enemy health: int at +0x178): beaten, or gone from the level. */
+  const beaten = (esp, name) => { const o = named(esp, name); if (o && !cache.has(name + ' class')) cache.set(name + ' class', u32[o >> 2]); return !o || u32[o >> 2] !== cache.get(name + ' class') || i32[(o + 0x178) >> 2] <= 0; };
+  // reachPotions. An item falls onto the floor under its place in the level when the world starts (0x4E1150).
+  // Castle: the places of ItemPotion28 and 29 (223 99 -704, -383 99 -709) are just above the raised platforms of the
+  // throne room's aisles (RedCat stands on them at 96), but they end up on the floor below (64), out of sight. Graveyard:
+  // ItemPotion29 (1760 532 -1064) is meant for the drawbridge blad2 (deck at 528), but that hangs down when the
+  // world starts, so it falls into the depth (200). It is put on the deck when the bridge has come up.
+  const ITEM = { potion: 0x0064C908, pos: 0x18C, base: 0x2D0, lift: 0x006B9400, setPos: 0x4C };
+  const POTIONS = { lvl01a: [[223, -704, 96, ''], [-383, -709, 96, '']], lvl02a: [[1760, -1064, 528, 'blad2_mc']] };
+  const potions = (esp, k, at) => {
+    const list = flags.reachPotions && POTIONS[at];
+    if (!list) return;
+    let items = cache.get('potions');
+    if (!items) {
+      items = list.map(() => 0);
+      for (let q = u32[(k.sub + 0x34) >> 2], n = 0; q && n < 20000; q = u32[(q + 4) >> 2], n++) {
+        const o = u32[q >> 2];
+        if (o && u32[o >> 2] === ITEM.potion) list.forEach((p, j) => { if (itemAt(o, p)) items[j] = o; });
+      }
+      cache.set('potions', items);
+    }
+    items.forEach((o, j) => {
+      if (!o) return;
+      const p = list[j];
+      if (u32[o >> 2] !== ITEM.potion || !itemAt(o, p) || f32[(o + ITEM.pos + 4) >> 2] > p[2] - 4) { items[j] = 0; return; }          // taken, or in its place
+      if (p[3]) { const bridge = named(esp, p[3], VT.door); if (!bridge || i32[(bridge + DOOR.state) >> 2] !== 1) return; }
+      scratch(esp, (mem) => { f32[mem >> 2] = p[0]; f32[(mem + 4) >> 2] = p[2]; f32[(mem + 8) >> 2] = p[1]; m.call(u32[(u32[o >> 2] + ITEM.setPos) >> 2], [mem], o); });
+      f32[(o + ITEM.base) >> 2] = p[2] + f32[ITEM.lift >> 2];          // the height it hovers around, as 0x4E1150 sets it
+      items[j] = 0;
+      api.stats.potionsMoved++;
+    });
+  };
+  const itemAt = (o, p) => Math.abs(f32[(o + ITEM.pos) >> 2] - p[0]) < 2 && Math.abs(f32[(o + ITEM.pos + 8) >> 2] - p[1]) < 2;
+  // towerSecrets. The rooms behind the two teleporters hold only items; RedCat arrives inside a trigger in each.
+  // A game object with +0xAA set is counted as a secret, once (+0xAC), when it does its work (0x502480 -> level+0x3F4).
+  // The total is level+0x3F0: one more for each such object when it is put into the level (0x5028D0 -> 0x4FB080). At
+  // the end of the level the game writes that number to Game.ini as NrSecrets (0x4F64C0) and the results screen reads
+  // it there, so a number put into the file beforehand is lost: the two are added to the level's own count.
+  const secrets = (esp, k, at) => {
+    if (!flags.towerSecrets || at !== 'lvl04a') return;
+    for (const name of ['telepoort04a_trigger', 'telepoort05a_trigger']) { const o = named(esp, name, VT.trigger); if (o && !u8[o + 0xAA]) { u8[o + 0xAA] = 1; u32[(k.sub + 0x3F0) >> 2]++; } }
+  };
+  // bossMusic. The level's music object has the names of its musics in its entity (object+0xF8; char* at +0x14
+  // MusicAction, +0x28 MusicSpecial). MusicAction plays while an ordinary enemy threatens (0x422630 -> 0x424C50),
+  // MusicSpecial while an end boss does (0x422880 -> 0x424D70). The names lie in the zeros between the end of
+  // the module's .rdata (0x68B462) and the next page, which are part of a save state like the rest of the image.
+  // A music is only found by name when its definition was loaded: the object's start (0x57EC10) does that for its
+  // names and keeps them in a list at object+0xFC (begin +0x100, end +0x104; pairs of slot and definition). The
+  // two new ones are loaded with the same function of the sound system (0x5514E0) and take the places of the old.
+  const MUSIC = { vt: 0x0064FC20, names: ['spookkort3.wav', 'Endbosses.wav', 'spookkort1.wav', 'spookkort5.wav'], room: 0x0068BF00, load: 0x005514E0, slots: [1, 6], special: { lvl00a: 1, lvl01a: 2, lvl02a: 1, lvl03a: 2, lvl04a: 3 } };
+  const music = (esp, at) => {
+    if (!flags.bossMusic || !(at in MUSIC.special)) return;
+    const o = named(esp, 'muziek', MUSIC.vt), entity = o ? u32[(o + 0xF8) >> 2] : 0;
+    if (!entity) return;
+    const action = MUSIC.room, special = MUSIC.room + 16 * MUSIC.special[at];
+    if (u32[(entity + 0x14) >> 2] === action && u32[(entity + 0x28) >> 2] === special) return;
+    MUSIC.names.forEach((name, j) => { for (let c = 0; c < 16; c++) u8[MUSIC.room + j * 16 + c] = c < name.length ? name.charCodeAt(c) : 0; });
+    const engine = u32[ENGINE >> 2], sys = engine ? u32[(engine + 0xFC) >> 2] : 0;
+    if (sys && u8[sys + 0x8C]) for (let p = u32[(o + 0x100) >> 2], e = u32[(o + 0x104) >> 2]; p && p < e; p += 8) {
+      const slot = u32[p >> 2], name = slot === MUSIC.slots[0] ? action : slot === MUSIC.slots[1] ? special : 0;
+      if (!name) continue;
+      const def = scratch(esp, (mem) => {
+        const text = mem + 64, n = MUSIC.names[(name - MUSIC.room) >> 4].length;
+        for (let c = 0; c <= n; c++) u8[text + c] = u8[name + c];
+        u8[text - 1] = 0xFF;                                               // a std::string whose characters may not be shared: it is copied
+        u32[mem >> 2] = 0; u32[(mem + 4) >> 2] = text; u32[(mem + 8) >> 2] = n; u32[(mem + 12) >> 2] = n; u32[(mem + 16) >> 2] = 0;
+        m.call(MUSIC.load, [mem + 16, mem], sys + 0x14);
+        return u32[(mem + 16) >> 2];                                       // a counted reference, handed on to the list
+      });
+      const old = u32[(p + 4) >> 2];
+      if (!def) { host.log('fixes: the music ' + MUSIC.names[(name - MUSIC.room) >> 4] + ' was not loaded'); continue; }
+      u32[(p + 4) >> 2] = def;
+      if (old) i32[(old + 0x14) >> 2]--;                                   // the sound system's own list still holds it
+    }
+    u32[(entity + 0x14) >> 2] = action; u32[(entity + 0x28) >> 2] = special;
+    releaseSounds(esp, true);                                              // the old tracks' definitions and channels: otherwise they stay until the next world
+  };
+  // potionGates, castleExit, cavesExit: the game's own lock of a door (+0x172), with its own sound and answer.
+  const HAS_ALL_POTIONS = 0x00436D00;           // thiscall(player, n): the test behind the script's RcHasAllPotions(n)
+  const doors = (esp, k, at) => {
+    const skill = u32[(k.props + 0x68) >> 2];
+    if (at === 'lvl01a') {
+      if (flags.potionGates) {
+        // The flower in front of these doors asks RcHasAllPotions(1) and gives skill 1 (mask 2). The doors are "disabled"
+        // in the level, which a door does not look at: a jump in front of them opens them (radius 60, and less than 57.92 up).
+        const a = named(esp, 'doorendboss01', VT.door), b = named(esp, 'doorendboss02', VT.door), open = (skill & 2) !== 0;
+        lock(a, !open); lock(b, !open);
+        // allowed: standing in front is enough (the place of the doors is 59.8 above RedCat's when he stands there)
+        if (a && open && i32[(a + DOOR.state) >> 2] === 1 && i32[(k.player + 0x300) >> 2] === 0) {
+          const e = u32[(a + DOOR.entity) >> 2], d = (j) => Math.abs(f32[(k.player + 0x198 + j * 4) >> 2] - f32[(e >> 2) + j]);
+          if (e && d(0) < 85 && d(2) < 85 && d(1) < 70) u8[a + DOOR.ask] = 1;
+        }
+      }
+      if (flags.castleExit) { const shut = !beaten(esp, 'Max'); for (const name of ['doorendlvl01', 'doorendlvl02']) lock(named(esp, name, VT.door), shut); }
+    } else if (at === 'lvl03a') {
+      if (flags.potionGates) {
+        // The level has no gate at all. The fairy at trigger_cuts04 asks RcHasAllPotions(2) and gives the super shot
+        // (mask 4; 0x10 without bigBeng).
+        const a = named(esp, 'door_left_endbattle', VT.door), b = named(esp, 'door_right_endbattle', VT.door);
+        const shut = (skill & 0x14) === 0 && !(scratch(esp, () => m.call(HAS_ALL_POTIONS, [2], k.player)) & 0xFF);
+        lock(a, shut); lock(b, shut);
+      }
+      if (flags.cavesExit && beaten(esp, 'Max')) {
+        // Max's own command unlocks these two; the left one opens the right one
+        const a = named(esp, 'door_left_to_tower', VT.door), b = named(esp, 'door_right_to_tower', VT.door);
+        if (a && b && !u8[a + DOOR.locked] && !u8[b + DOOR.locked] && i32[(a + DOOR.stay) >> 2] !== -1) {
+          i32[(a + DOOR.stay) >> 2] = -1; i32[(b + DOOR.stay) >> 2] = -1;
+          if (i32[(a + DOOR.state) >> 2] === 1) u8[a + DOOR.ask] = 1;
+        }
+      }
+    }
+  };
+  const rules = (esp) => {
     const k = chain();
     if (!k || !k.props || k.state !== GS_GAME) return;
-    if (!(f32[(k.props + 0x3C) >> 2] > 0)) { deadIn = k.sub; return; }
-    if (!deadIn) return;
-    const same = deadIn === k.sub;
-    deadIn = 0;
-    if (!same || !flags.mazeReset || levelOf(k.sub) !== 'lvl02a' || mazeDone(esp)) return;
-    const objects = MAZE.map(([name, vt, on]) => [find(esp, name), vt, on]);
-    if (objects.some(([o, vt]) => !o || u32[o >> 2] !== vt)) return;
-    for (const [o, vt, on] of objects) scratch(esp, () => { m.call(u32[(vt + 23 * 4) >> 2], [], o); m.call(SET_ENABLED, [on], o); });
-    api.stats.mazeResets++;
+    if (cacheSub !== k.sub) { cacheSub = k.sub; cache.clear(); }
+    const at = levelOf(k.sub);
+    maze(esp, k, at); potions(esp, k, at); secrets(esp, k, at); music(esp, at); doors(esp, k, at);
   };
 
   // -- soundRelease ----------------------------------------------------------------------------------
@@ -340,7 +509,8 @@ export function installFixes(m, host) {
   const SOUND_NEED = 32 << 20;
   const held = new Set();
   const ramFree = (p) => { m.call(SND.ramFree, [p]); u32[SND.ramMark >> 2] = 0; };
-  const releaseSounds = (esp) => {
+  /** defs: also when no music was erased (bossMusic has just let go of the level's own tracks). */
+  const releaseSounds = (esp, defs = false) => {
     if (!flags.soundRelease) return;
     const engine = u32[ENGINE >> 2], sys = engine ? u32[(engine + 0xFC) >> 2] : 0;
     if (!sys || !u8[sys + 0x8C]) return;                                   // m_Initialized
@@ -359,7 +529,7 @@ export function installFixes(m, host) {
       }
     }
     // 2. the definitions nothing refers to now (the game's own; it logs to its debug log as always)
-    if (erased && !u8[sys + 0x48]) m.call(SND.removeDefs, [], sys + 0x14);
+    if ((erased || defs) && !u8[sys + 0x48]) m.call(SND.removeDefs, [], sys + 0x14);
     api.stats.musicReleased += erased;
     // 3. the channels no definition holds
     held.clear();
@@ -386,8 +556,8 @@ export function installFixes(m, host) {
   api.releaseSounds = releaseSounds;
 
   if (host.mainLoop) {
-    host.mainLoop.beforePass.push((esp) => { protect(); maze(esp); if (host.heap.pageBump - host.heap.bump < SOUND_NEED) releaseSounds(esp); });
-    host.mainLoop.afterChange.push(releaseSounds);
+    host.mainLoop.beforePass.push((esp) => { protect(); rules(esp); if (host.heap.pageBump - host.heap.bump < SOUND_NEED) releaseSounds(esp); });
+    host.mainLoop.afterChange.push((esp) => { cacheSub = 0; releaseSounds(esp); });
   }
 
   // -- doorSound -----------------------------------------------------------------------------------
@@ -471,7 +641,7 @@ export function installFixes(m, host) {
 
   // What the host keeps in JavaScript for these fixes: the damage still owed to enemies.
   if (host.snap) host.snap.add('fixes', () => ({ owed: [...api.remainders].map(([o, v]) => [o, v[0], v[1]]), places: { ...places } }), (s) => {
-    api.remainders.clear(); wrote = -1; levelSub = 0;
+    api.remainders.clear(); wrote = -1; levelSub = 0; cacheSub = 0; deadIn = 0;
     Object.assign(places, { sub: 0, ground: null, start: null, flying: false });
     if (s && Array.isArray(s.owed)) for (const [o, r, t] of s.owed) api.remainders.set(o, [r, t]);
     if (s && s.places) Object.assign(places, s.places);

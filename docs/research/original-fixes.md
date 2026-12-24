@@ -23,8 +23,9 @@ in all five worlds: equal. In world 1 off and on differ by one byte after the op
 | Way | Used by | Changes the game module |
 |---|---|---|
 | A byte of an original file as the game reads it (`vfs.patch`, only while the bytes around it are the expected ones) | bigBeng | no |
-| A value in `Settings\Game.ini` before the game starts | cavesStartSkill | no |
-| Between two passes of the main loop, with the game's own functions and data | cutsceneProtect, flightSafe, mazeReset | no |
+| A value in `Settings\Game.ini` before the game starts | cavesStartSkill, enemyTotals | no |
+| Between two passes of the main loop, with the game's own functions and data | cutsceneProtect, flightSafe, mazeReset, reachPotions, towerSecrets, bossMusic, potionGates, castleExit, cavesExit | no |
+| The scene skip (`source/host/skip.js`) | shotSkip | no |
 | The host guard that is already in front of a function with a `try` block (`meta.hooks.eh_…`) | fractionalDamage (0x503FC0) | no |
 | A host hook (`GAME_HOOKS` in `tools/recomp/build.py`, `late`) | doorSound (0x4CC140), towerFire (0x54E750) | yes: two hooks |
 | The host's DirectSound | musicContinuity | no |
@@ -53,12 +54,18 @@ before 2026-11-14 are dropped once, as after every such build.
   at entity `+0x34`); `CAdamModelController` (0x64F014) motion time `+0x100`; `CAdamDoorModel`
   (0x64EEB8) state `+0x16C` (1 closed … 6 open), DoorType `+0x18C`. An object by DaviName:
   0x4F4C30, thiscall on the sublevel with a `std::string*`.
-- The fix: when RedCat has health again after having none, in `lvl02a`, and the maze is not
-  finished (the lamp `mazedeur1_groen` off, `mazedoortrigger` not started, `mazedeur1_dm` closed),
+- The fix (changed 2026-12-24): when RedCat has health again after having none, in `lvl02a`, or when he
+  is outside the maze while any of its triggers has been used, whether the maze was finished or not,
   each of the ten objects gets the script procedure `Reset` of its class (vtable slot 23:
   0x4D5080, 0x4D3140, 0x4CE200; what `object.Reset()` in a level script calls through 0x4D1940)
   and its authored enabled state (0x502350). Run: counts 0, hedges at 0, a second walk fires all
   five again.
+- Until 2026-12-24 (up to 2.0.3, and in the JavaScript port) only an unfinished maze was reset, after a
+  death. A player who pressed the button, lost a life at the blue crate behind it and came back found the
+  maze shut, with the potion past the crate out of reach (reported by a player). The lamp and the exit door
+  of a finished maze are not among the ten objects and keep their state.
+- "Outside" is the box `MAZE_BOX` in `fixes.js`, x -1760 to -780, z -1656 to -500. C (run, scenario `mazeagain`): finished, out
+  by the way in, walked again, out by the exit: the counts go 11111, 00000, 11111, 00000.
 - U: a death during the one-second press of the last button (the JavaScript port cancels that
   press; here the original's behaviour stays). The hedges' collision after `Reset` was not probed
   with a sweep; `Reset` sets the model through the same call as the script's `SetTo` (0x4D0770).
@@ -453,8 +460,9 @@ takes of that pass is taken after it.
 Inside a world nothing is released: a music that stopped keeps its channel and its buffer, as in
 the original (musicContinuity keeps the place of the level's music on that buffer), and a sound
 the game asks for again is not read from its file a second time. Nothing is released at the start
-or after a restore either, so a restored game goes on exactly as the one that was saved. One
-exception, for need: with less than 32 MB of the heap left (`SOUND_NEED`; read from the heap's two
+or after a restore either, so a restored game goes on exactly as the one that was saved. Two
+exceptions. When `bossMusic` (12) has replaced a level's fight music, steps 1 to 3 run once, or the old
+tracks' channels stay until the next world (one or two of them; found by `memory-check` before 2.0.4). And for need: with less than 32 MB of the heap left (`SOUND_NEED`; read from the heap's two
 cursors, which are part of a state) the same is done before every pass. That is what relieves a
 state made by a build before this fix: one that carried five worlds and five restarts (137.7 MB)
 went on with 50.5 MB.
@@ -501,3 +509,47 @@ the game thread); whether a level script exists that starts a music again throug
 it no longer holds (none can: the list's element is the only pointer, see above, but only the
 Forest's music was looked at that way).
 
+## 12. A player's list (2026-12-24)
+
+A player reported ten things that are in the original as well, each with a proposal; the owner asked
+for all of them. Some are faults (a potion nobody can see), some are rules the original does not have
+(a locked boss door). One flag each; the maze is section 1. Everything was run in the Node runner by
+`node tools/fixes-check.mjs` with the flag off and on, RedCat put in place by the host, not walked there.
+
+| Flag | The original (flag off) | With the flag |
+|---|---|---|
+| `reachPotions` | **C.** An item drops onto the floor under its authored place when the world starts (0x4E1150). Castle, `ItemPotion28` and `29` (223 99 -704, -383 99 -709): authored just above the aisles' platforms (top 96) but they end at 64, under them. Graveyard, `ItemPotion29` (1760 532 -1064): authored on drawbridge `blad2`, which hangs down at the start, so it falls to 200 | Castle: at 96, on the platforms. Graveyard: on the deck (528) once `blad2_mc` is up (state 1); until then it lies in the depth |
+| `shotSkip` | **C.** Many "cutscenes" of the Caves and the Graveyard are no cutscenes: a `CameraTrigger` puts the camera in a fixed place (modes 7, 8, 10) and holds RedCat (`player+0x371`), while the cutscene state `player+0x300` stays 0. So "Overslaan" was not offered | Offered for such a shot of three seconds or more; see `cutscenes.md` 2 |
+| `towerSecrets` | **C.** The rooms behind `telepoort04a` and `telepoort05a` are not marked as secrets (`+0xAA`) and `Game.ini` has `NrSecrets=0` | Both triggers are marked, the game's own code counts them (0x502480, level`+0x3F4`), and the level's own total `+0x3F0` goes up by two. That total is what counts: at the end of a level the game writes it to `Game.ini` as `NrSecrets` (0x4F64C0), so a number put there beforehand is lost |
+| `enemyTotals` | **C.** `Game.ini`: Caves 42, Tower 11, one and five less than the levels hold (the count is below) | 43 and 16 |
+| `bossMusic` | **C.** One track per level for ordinary enemies and one for bosses: `Endbosses` for both in worlds 1 to 3, `spookkort3` and `Endbosses` in 4 and 5 | `spookkort3` for every ordinary enemy; `Endbosses` for Brutus (Forest, Graveyard), `spookkort1` for Max (Castle, Caves), `spookkort5` for Grizella (Tower) |
+| `potionGates` | **C.** The boss doors of Castle and Caves open without potions: in the Castle after a jump in front of them, in the Caves by walking up | Locked with the door's own lock (`+0x172`) until RedCat has the flower's skill (Castle), or the fairy's skill or all potions (Caves) |
+| `castleExit` | **C.** The door to the mirror (`doorendlvl01`, `02`) opens at a touch while Max lives | Locked until Max is beaten |
+| `cavesExit` | **C.** After Max the doors to the Tower stay shut until RedCat walks up to them | They open by themselves and stay open |
+
+**The enemies, counted (2026-12-24).** The levels hold 4, 40, 59, 43 and 16; the original's results screen says 42 for the
+Caves and 11 for the Tower. How they were counted, that a player can get at all 162, which are easy to miss, and the
+list of every one: [`enemies.md`](enemies.md).
+
+**An error found while counting (`enemyTouch`).** **C.** The collision methods of the moving enemies (0x427D30, 0x414D00, 0x42DD80)
+use the enemy's target (`+0xF8`) without a look whether it has one. An enemy that has just been switched on, or has not noticed RedCat yet,
+has none; when RedCat touches it, the game ends with "Er is een onverwachte fout opgetreden in RedCat". It looks for him about
+once in 13 passes (0.2 s), so a player seldom gets that close in time. To reproduce: Caves `ghost01` or Graveyard `ghost2`, switched on
+with RedCat 70 units away and walking. The fix: such a touch does nothing, and the enemy notices RedCat at its next look.
+
+How the music is changed: the level's music object holds the two names in its entity (`+0x14`
+MusicAction, `+0x28` MusicSpecial) and loads their definitions when it starts (0x57EC10). The host
+writes the new names into the zeros after the module's `.rdata` (0x68BF00), loads them with the
+game's own loader (0x5514E0) and puts them in the object's list. **C** (run): each of the five
+bosses, switched on beside RedCat, raises the game's boss flag and starts its own track.
+
+These rules look at the state of the objects on every pass, so they hold for a saved place of 2.0.3
+as well. Run: a state of the Castle and one of the Graveyard made with 2.0.3's code and continued with this one.
+
+Seen in a browser (Chromium, software rendering): the Castle's two potions on the platforms, the Graveyard's
+on its bridge, a shot of the Caves with "Overslaan" and skipped by holding E.
+
+Not done: of the five worlds only the Forest was played through with these changes (`forest-plugin.mjs`). In the
+checks of the doors Max is beaten by the host; the fights themselves were fought apart from that (`enemies.md`).
+
+With them the README pair prints `e2c2bcda` (2.0.3: `3cf0acad`); with `--fixes off` it is unchanged, `83b18d29`.

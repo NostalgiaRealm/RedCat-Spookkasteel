@@ -14,7 +14,7 @@
 //                  Griezelplekken, Snelspel in the Graveyard (never loaded in this profile): all from the old build's
 //                  files; then a reload, which must bring the new build
 //   --step return  the "old" profile after the switch: the new build; player, settings and the saved place kept;
-//                  the movies played longer (new ranges); Avontuur goes on from the 2.0.2 save state with its score;
+//                  the movies played longer (new ranges); Avontuur goes on from the old build's save state with its score;
 //                  walk, F5, Spel stoppen; the browser closed and opened again (kept again); then Snelspel in the
 //                  Caves (never loaded) with the cheat
 //   --step again   the "old" profile once more after the movies' validators changed on the same bytes: the movies,
@@ -247,7 +247,7 @@ try {
     await sleep(2500);
     const cs = await cheatState();
     const notice = await page.evaluate(() => document.getElementById('status')?.textContent || '');
-    check('returning: the 2.0.2 save state goes on in the new build, with its score and potions, new build only', playOk(c) && cs && cs.potions >= 100 && cs.score >= 9000 && c.revisions.every((x) => x === NEW), { ...c, cheat: cs, notice });
+    check('returning: the save state of the old build goes on in the new build, with its score and potions, new build only', playOk(c) && cs && cs.potions >= 100 && cs.score >= 9000 && c.revisions.every((x) => x === NEW), { ...c, cheat: cs, notice });
     const saved = await f5();
     check('returning: F5 in the new build', saved && saved.savedAt > (report.saved?.savedAt || 0), saved);
     await stopGame();

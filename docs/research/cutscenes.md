@@ -151,6 +151,17 @@ later moments would still come, with the player in control. Setting the motion's
 skips every moment in between. The game's own clock speed (`CAdamClock::SetSpeed` 0x565AE0) does
 not move the sound positions, which run on `timeGetTime`.
 
+### Camera shots (2026-12-24, flag `shotSkip`)
+
+Not every scene is a cutscene. In the Caves and the Graveyard a level script often only switches a
+`CameraTrigger` on: the camera controller (`player+0x250`) goes to mode 7, 8 or 10 for the trigger's
+`CamTimeInMode` (2 to 30 s) and RedCat cannot move (`player+0x371`), but `player+0x300` stays 0, so the skip
+did not see it. Such a shot is now offered for skipping when it lasts three seconds or longer, or has no
+time limit. It is played on the same fast clock as a scene until the camera follows RedCat again, and for
+one pass more, so a chain of shots (`anim_cam01` to `04`) is one skip. RedCat takes no damage meanwhile.
+Run: `cam_firelab04`, `cam_airlab05` and the chain in the Caves, `draaicam1` and `camera_door1` in the Graveyard;
+the other camera triggers were not run one by one.
+
 ### The standard a skip is held to
 
 Until 2026-11-15 the check demanded the memory of the game played at 30 frames a second, byte for

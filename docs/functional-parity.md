@@ -18,7 +18,109 @@ Where the rest is:
 | Hosting, request counts, a host with a request limit | [`hosting.md`](hosting.md) |
 | The edition compared against | `RcHcGame.dat` of the Dutch release with the June 2001 Windows 98 patch (`RC_ORIGINAL_DECOMPILED/README.md`) |
 
-## 2.0.3 (in preparation)
+## 2.0.4 (2026-12-24)
+
+A player's list of 2026-12-24: ten things that the original has too, all changed as proposed.
+What the original does, what the port does now and the evidence per item: `research/original-fixes.md` 1 and 12.
+
+| Item | Player impact in the original and in 2.0.3 | Status |
+|---|---|---|
+| Graveyard maze shut after it was finished | a potion out of reach until the world is restarted; the fix of 2.0 covered only an unfinished maze | fixed (`mazeReset`) |
+| Castle, last two potions under the platforms | not visible | fixed (`reachPotions`) |
+| Graveyard, potion in the depth under the drawbridge | hard or impossible to get | fixed (`reachPotions`) |
+| Camera shots in the Caves and the Graveyard | could not be skipped | fixed (`shotSkip`) |
+| Tower rooms, fight music, potion gates, Castle and Caves exit doors | not faults as such | changed on purpose |
+| Enemy totals on the results screen | Caves 42 and Tower 11; the levels hold 43 and 16, counted at run time | fixed (`enemyTotals`) |
+| "55 enemies" in the Graveyard | the results screen says 59 in the original too, and there are 59 | not reproduced, origin of the 55 unknown |
+| Enemies that cannot be reached or beaten | none found: all 162 beaten with RedCat's own shots from places he can get to; some are easy to miss (hidden, or behind a door that shuts for good) | same as the original, nothing changed; [`research/enemies.md`](research/enemies.md) |
+| Touching an enemy that has not noticed RedCat yet | the game ends with an error; seldom, found while counting | fixed (`enemyTouch`) |
+| The replaced fight music kept its sound channels until the next world | none heard; about 3 MB more memory at the peak (2.0.4 candidate only, found by `memory-check`) | fixed before release: they are let go at once |
+
+### Enemy count and reach (2026-12-24)
+
+Full account with all 162 enemies: [`research/enemies.md`](research/enemies.md). There each claim is marked confirmed, inferred or unresolved.
+
+| World | In the level files, in the running level and in the kill counter | Original's results screen | Reached from the start | Reached another way |
+|---|---|---|---|---|
+| Forest | 4 | 4 | 1 | 3 from the save point |
+| Castle | 40 | 40 | 36 | 3 behind `secretdoor04`, 1 behind `secretdoor02` |
+| Graveyard | 59 | 59 | 28 | 27 from the save point, 4 from the ferries |
+| Caves | 43 | 42 | 20 | 13 in Water, 7 in Air, 3 over Fire's bridges |
+| Tower | 16 | 11 | 10 | 5 through the teleporters, Grizella |
+
+- **Count:** three independent counts agree for all 162, on every difficulty. In 150 s of standing still nothing disappears or counts by itself.
+- **Beaten:** all 162 with RedCat's own shots, bosses included, from places he can get to. The test put him there and kept him alive.
+- **Reach:** mapped with the game's own collision and a normal jump. Lifts, ferries, wind and water rest on the JavaScript port's earned campaign, which used ordinary keys.
+- **Easy to miss, as in the original:**
+  - Forest: `plant_1`.
+  - Castle: 3 knights and `spider02` behind secret doors that open when walked into.
+  - Graveyard: `frogzom1` to `frogzom3` (come out when RedCat passes), `frogzom4` (hidden switch `easterknop1_tr`) and the chain `zombie5` → `ghost1` → `ghost2` → `zombie6`. All must be beaten before Brutus' door shuts.
+  - Tower: the 5 bats and 5 guards at the bottom. The teleporters only lead up.
+
+### Testing round (2026-12-24, site `3138caa741d5`)
+
+| Check | Result |
+|---|---|
+| `npm run play:forest` (Node runner, keys only, Normal) | 128 steps, one death and retry, 15 potions, score 610, mirror 1, on into world 2; 765 s of game time, no error |
+| `fixes-check` | 77 of 77 |
+| `skip-check` (all cases) | 183 of 183 |
+| `savestate-check --only node` | 50 of 50; README pair `e2c2bcda` (fixes on), `83b18d29` (fixes off) |
+| `input-check --only node`, `--only touch` | 26 of 26, 20 of 20 |
+| `memory-check` | 9 of 9 after the fix above (8 of 9 before it): peak 67.9 MB, 91.0 MB of address space left at the witch, 0.6 to 1.5 MB growth per world change |
+| `menu-check`, `--only stopnested` | 134 of 134, 4 of 4 |
+| `cogwheel-check`, `render-check --only lostpaused` | 20 of 20, 6 of 6 |
+| `screens-check` (overlaps of controls, title and game text, all shapes) | 398 of 398 |
+| `rate-limit-check --limit 10/10` (local server) | 22 of 22: nothing breaks at 10 requests per 10 s with 429 or 503; world 1 from an empty cache is playable after 26 to 34 s, world 2 after 15 to 21 s; when the server refuses everything and comes back, "Opnieuw proberen" goes on |
+| `package-check` on `dist/site` | 62 of 62 |
+| `phone-check` | 25 of 25 |
+| `save-hitch-check --only phone` (page thread four times slower) | 6 of 6: the game thread stood still for a median of 8.8 ms per state (worst 14.7), the tick was at most 24.3 ms late |
+
+`menu-check`, `cogwheel-check`, `render-check` and `input-check --only touch` started before the sound-channel fix went in. That fix changes only when the replaced fight music's channels are let go.
+
+#### Smoke test of the other worlds
+
+`tools/worlds-check.mjs`, Castle, Graveyard, Caves and Tower, each in a new profile: in control, picture drawn, sound heard, Up moves RedCat (speed 156.8), no error, every file from the same origin.
+
+| Browser | Result |
+|---|---|
+| Chromium (Playwright) | 24 of 24 |
+| Firefox (Playwright) | 24 of 24 |
+| WebKit (Playwright, Linux; not Safari) | 24 of 24, Caves included. In one earlier run the web process died in the Graveyard and the check hung: the known crash of this engine build (PLAN.md milestone 31) |
+
+**The check was too lenient and is stricter now.** It accepted the moment of control just before an opening scene, and a speed above 20. The Castle in Chromium and the Graveyard in Firefox passed with speed 32 that way. It now wants control twice, two seconds apart and without a scene, and a speed above 100. All results above are from the stricter check.
+
+#### Desktop and Android packages
+
+| Check | Result |
+|---|---|
+| `package-desktop` (six zips, Wine for the icon in its own prefix) | built, checksums verified |
+| `desktop-check` (Linux x64) | 15 of 15: world 1 draws (34 → 656 frames in 20 s), Stoppen → Ja exits 0 |
+| `desktop:check:wine` (Windows x64 zip, new prefix, sound drivers off) | first screen seen 12 s after a cold and a second launch, still shown at 40 s |
+| `build-android` | signed APK and AAB (versionCode 24), plus the x86_64 debug APK |
+| `android-check` on the `RedCat_Phone` emulator (Android 15, GeckoView 160) | world 1 at 60 fps, cross-origin isolated, WebGL 2 in the worker, touch controls shown, PSS 642 MB |
+| Same emulator, by hand through adb | the stick follows the finger; turned to landscape during play: HUD and touch buttons in place, play went on |
+
+#### Not tested
+
+- A world played from start to finish with every enemy beaten in one go.
+- The Castle, Graveyard, Caves and Tower played through with these changes.
+- How hard the fights are.
+- Real Safari, macOS, Windows on real hardware, the arm64 packages beyond their build, a real Android phone.
+
+### Website upgrade from 2.0.3
+
+**Staged rehearsal, 2026-12-24** (`tools/rehearse-upgrade.sh`, set-up as described under 2.0.3). Evidence in `tools/out/upgrade/run204/`.
+
+| | |
+|---|---|
+| Versions | 2.0.3 (`a5ec529c806a`, a copy of the live folder; the server was only read) to 2.0.4 (`3138caa741d5`) |
+| Switch | 32 new files, 0 changed; no old file's size or time changed |
+| Result | 27 of 27: the returning player keeps player, settings, score and saved place; the tab left open plays on with the old build's files into a world it had not loaded; a clean profile starts |
+| Requests | 180 in all, 49 ranges, all answered `206`; no movie fetched whole, no error answer |
+
+**The live switch:** recorded after the release.
+
+## 2.0.3 (released 2026-12-21)
 
 ### Changes the player sees
 

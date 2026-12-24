@@ -73,6 +73,12 @@
 //   untouched; at its end the loops DirectSound has playing are started at their place and what
 //   plays once is left silent (dsound.js mute).
 //
+//   Shots (2026-12-24). In the Caves and the Graveyard many views of a door, a turbine or a bridge are no
+//   cutscene: a CameraTrigger puts the camera in a fixed place or on a route (modes 7, 8, 10), which holds
+//   RedCat (player+0x371), while the cutscene's state stays 0. Those can be skipped too (flag shotSkip): the same
+//   fast clock until the camera follows RedCat again, for one pass longer than that so that a chain of shots is one,
+//   and RedCat, who has no bars to protect him, takes no damage meanwhile (fixes.js, cutsceneProtect).
+//
 // Requests come from the page (worker.js) and are taken between two passes. Nothing here is part of
 // a save state: a state taken in the middle of a skip is the game at that moment of its scene.
 const APP = 0x006B915C, GS_GAME = 3;
@@ -91,6 +97,9 @@ export const SKIP_FINE_PASSES = 30;
 export const SKIP_LIMIT_MS = 5 * 60000;
 /** After the scene itself: game time at most that a skip goes on for what the scene left running (measured: 0 to 4.6 s). */
 export const SKIP_TAIL_MS = 6000;
+
+/** A shot with a time limit under this (ms) is not offered: the key has to be held for two seconds. */
+const SHOT_MIN_MS = 3000;
 
 export function installSkip(m, host) {
   const { u8, u32, i32, f32 } = m;
@@ -132,6 +141,14 @@ export function installSkip(m, host) {
     const mode = i32[(c + 0x450) >> 2], limit = i32[(c + 0x50C) >> 2];
     return (mode === 7 || mode === 8 || mode === 10) && limit > 0 && i32[(c + 0x508) >> 2] <= limit;
   };
+  /** The camera holds RedCat in a shot of its own (see "Shots" above). offer: one that is long enough to be skipped. */
+  const shotCamera = (player, offer) => {
+    const c = player && u8[player + 0x371] ? u32[(player + 0x250) >> 2] : 0;
+    if (!c || u32[c >> 2] !== VT.camera) return false;
+    const mode = i32[(c + 0x450) >> 2], limit = i32[(c + 0x50C) >> 2];
+    return (mode === 7 || mode === 8 || mode === 10) && !(offer && limit > 0 && limit < SHOT_MIN_MS);
+  };
+  const shots = () => !(host.fixes && !host.fixes.flags.shotSkip);
   let tail = -1, health0 = 0;        // tail: game time since the scene itself ended, -1 while it runs
   // RedCat's place at the end of the pass before (player+0x198, three floats), and what follows from a change:
   // `fine` passes at the fine step still to come; `moves` the passes in a row in which the place changed
@@ -146,6 +163,7 @@ export function installSkip(m, host) {
   const sk = host.skip = {
     active: false,
     asked: false,
+    shot: false,               // the skip that runs, or the last one, is of a camera shot without a cutscene
     frames: 0, ms: 0,          // of the skip that runs, or of the last one
     fineFrames: 0,             // of those frames, the ones at the fine step (RedCat was being moved)
     step: 0,                   // for a check: this step for every pass of a skip instead of SKIP_STEP and the fine step (0: the rule)
@@ -160,6 +178,8 @@ export function installSkip(m, host) {
     onEnd: null,               // (result, { frames, ms }) => void
     /** The cutscene's state as the page needs it: 0 none (or no world, or RedCat without health), 1 bars coming, 2 running, 3 bars going. */
     scene() { const [state, cut, alive] = read(); return state === GS_GAME && alive ? cut : 0; },
+    /** A camera shot runs that can be skipped, while no cutscene does. */
+    shotNow() { const [state, cut, alive, , , player] = read(); return state === GS_GAME && alive && cut === 0 && shots() && shotCamera(player, true); },
     /** The game's state (CAdamGame +0x98): 3 a world is played, 4 the results screen, 7 the retry screen. */
     gameState() { return read()[0]; },
     /** Asks for the scene that runs to be skipped; taken at the next pass. */
@@ -184,6 +204,11 @@ export function installSkip(m, host) {
       sk.frames++; sk.ms += step;
       if (sk.steps) sk.steps.push(step);
       if (state !== GS_GAME || !alive) finish('done');
+      else if (sk.shot) {
+        if (cut !== 0) { sk.tailWhy = 'another scene'; finish('done'); }
+        else if (shotCamera(player, false)) { tail = -1; if (sk.ms >= sk.limit) finish('failed'); }
+        else if (tail < 0) tail = 0; else { sk.tailWhy = 'over'; finish('done'); }
+      }
       else if (tail < 0) {
         // the scene itself, to the pass in which the bars are gone and the controls are back (state 0)
         fairies(sub, true);
@@ -220,9 +245,11 @@ export function installSkip(m, host) {
     if (!sk.asked) return;
     sk.asked = false;
     const [state, cut, alive] = read();
-    if (state !== GS_GAME || !(cut === 1 || cut === 2) || !alive) { sk.result = 'refused'; if (sk.onEnd) sk.onEnd('refused', { frames: 0, ms: 0 }); return; }
+    const shot = cut === 0 && sk.shotNow();
+    if (state !== GS_GAME || !(cut === 1 || cut === 2 || shot) || !alive) { sk.result = 'refused'; if (sk.onEnd) sk.onEnd('refused', { frames: 0, ms: 0 }); return; }
     sk.active = true; sk.frames = 0; sk.ms = 0; sk.fineFrames = 0; sk.count++; sk.result = ''; sk.tailMs = 0; sk.tailWhy = ''; tail = -1; seen.clear();
-    placed = false; fine = 0; moves = 0;
+    placed = false; fine = 0; moves = 0; sk.shot = shot;
+    if (shot && host.fixes && host.fixes.protect) host.fixes.protect();
     if (host.dsound && host.dsound.mute) host.dsound.mute(true);
     if (sk.onStart) sk.onStart();
   });

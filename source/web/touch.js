@@ -124,7 +124,7 @@ const refresh = () => {
   if (jump.textContent !== label) jump.textContent = label;
   // while a scene of the game has the controls there is nothing to steer: the stick and the look area go, the buttons stay
   // (the cutscene's own state comes every frame, game.scene(); the statistics, once a second, also know the moments RedCat gets up)
-  const scene = own || kind === 'loading' || (game.running && (game.scene().cut !== 0 || !!(game.stats && game.stats.cutscene)));
+  const scene = own || kind === 'loading' || (game.running && (game.scene().cut !== 0 || game.scene().shot || !!(game.stats && game.stats.cutscene)));
   if (stick.hidden !== scene) { stick.hidden = look.hidden = scene; if (scene) { stickId = null; lookId = null; knob.style.transform = ''; setStick('touch', 0, 0); } }
   const show = game.running && touchEnabled();
   document.documentElement.classList.toggle('touch-shown', show);
