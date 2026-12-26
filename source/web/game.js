@@ -34,7 +34,7 @@ import { phone } from './device.js';
 import { STATE_ABI } from '../host/snapshot.js';
 import { FIX_NAMES, fixFlags } from '../host/fixes.js';
 import { RECOVERY, planRotation, minutesAgo } from './recovery.js';
-import { gateMemory, shareGate, onServerBusy, fetchOk } from './fetch-gate.js';
+import { gateMemory, shareGate, onServerBusy, fetchBytes, fetchJson } from './fetch-gate.js';
 import { readBindings, vksFor, walkKeys, defaultBindings, cameraKeysOf, bindingLabel } from './keybinds.js';
 
 let canvas = document.getElementById('screen');
@@ -527,7 +527,7 @@ const dbKeys = () => withStore('readonly', (s) => s.getAllKeys());
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 let buildAsked = null;
 /** The list, through the download gate (fetch-gate.js), as the game thread fetches its files. */
-const fetchMeta = () => fetchOk(gameUrl + 'spook.meta.json').then((r) => r.arrayBuffer());
+const fetchMeta = () => fetchJson(gameUrl + 'spook.meta.json').then((r) => r.bytes);
 const buildId = () => buildAsked || (buildAsked = fetchMeta()
   .then((bytes) => crypto.subtle.digest('SHA-256', bytes))
   .then((sum) => hex(sum).slice(0, 16) + '.' + STATE_ABI)
@@ -711,7 +711,7 @@ const packOf = (id) => {
 // then takes the script from its cache (app/ is kept for a year, docs/hosting.md). Once per page, before a game starts.
 const WORKER_SCRIPTS = ['./worker.js', './render-worker.js', './save-worker.js'].map((f) => new URL(f, import.meta.url).href);
 let scriptsHad = null;
-const workerScripts = () => scriptsHad || (scriptsHad = Promise.all(WORKER_SCRIPTS.map((url) => fetchOk(url).then((r) => r.arrayBuffer())))
+const workerScripts = () => scriptsHad || (scriptsHad = Promise.all(WORKER_SCRIPTS.map((url) => fetchBytes(url)))
   .catch((e) => { scriptsHad = null; console.warn('[laden] een script van het spel kwam niet door de wachtrij; de browser haalt het zelf', e.message); }));
 const startSaver = () => {
   if (saver) return saver;
@@ -862,10 +862,10 @@ function startPainter(port) {
  * game thread waits for every file it asks for itself; a file that is in the browser's cache by
  * then costs it no time on the network. Ends with the game it was started for.
  */
-async function warm(urls, forWorker) {
-  for (const url of urls || []) {
+async function warm(files, forWorker) {
+  for (const [url, size] of files || []) {
     if (worker !== forWorker) return;
-    try { const r = await fetchOk(url, { priority: 'low' }); await r.arrayBuffer(); } catch (e) { /* the game fetches it itself when it needs it */ }
+    try { await fetchBytes(url, { priority: 'low', size }); } catch (e) { /* the game fetches it itself when it needs it */ }
   }
 }
 
@@ -1146,7 +1146,7 @@ export const game = {
   players, settings, WORLD_NAMES, files: gameFiles,
   onExit: null, onStatus: null, onStats: null, onRunning: null, onSaved: null, onNotice: null,
   lastSave: null, notice: null,
-  ready: Promise.all([players.init(baseUrl), store.ready]).then(() => {}),
+  ready: Promise.all([players.init(baseUrl, gameUrl), store.ready]).then(() => {}),
   supported: () => unsupportedReason() === null,
   /** Why not: 'isolation' | 'canvas' | 'webgl2', or null when a game can start. unsupportedDetail(): a sentence about it for the console. */
   unsupportedReason, unsupportedDetail,

@@ -38,7 +38,7 @@ import { gdiSlider } from './gdi-slider.js';
 import { createExport, parseImport, applyImport, MAX_IMPORT_BYTES } from './save-export.js';
 import { touchEnabled } from '../web/touch.js';
 import { adoptBindings } from '../web/keybinds.js';
-import { fetchOk, hostLimited } from '../web/fetch-gate.js';
+import { fetchOk, fetchJson, hostLimited } from '../web/fetch-gate.js';
 import { loadArt } from './art.js';
 
 const { players, settings } = game;
@@ -795,7 +795,7 @@ async function init() {
   if (!params.has('autostart')) game.forgetSnelspel();
   await refreshSaves();
   adoptPlayer();
-  nativeHelp = new NativeHelp({ audio, extra: PORT_HELP, fetch: fetchOk });
+  nativeHelp = new NativeHelp({ audio, extra: PORT_HELP, fetch: (url) => fetchJson(url).then((r) => ({ ok: true, json: () => r.value })) });
   originalMenu = new OriginalMenu({
     audio, getState,
     setDifficulty: (value) => { draft[flow()] = value; },

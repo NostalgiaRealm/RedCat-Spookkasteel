@@ -4,7 +4,7 @@
 // characters, as in the original player list.
 import { gameFiles, GAME_DIR } from './files.js';
 import { latin1Decode } from '../host/ini.js';
-import { fetchBytes } from './fetch-gate.js';
+import { fetchBytes, fetchJson } from './fetch-gate.js';
 import { store } from './persist.js';
 import { settings } from './settings.js';
 import { startBindings, bindingEntries } from './keybinds.js';
@@ -20,10 +20,12 @@ const forgetCamera = (n) => { const keys = settings.get('keys') || {}; if (keys.
 
 export const players = {
   /** Loads PlayerDef.ini from the original files. Call once before create(). */
-  async init(baseUrl) {
+  async init(baseUrl, gameUrl) {
     if (template !== null) return;
     // The page cannot make a player without it: through the download gate (fetch-gate.js), which waits for a busy server.
-    template = latin1Decode(await fetchBytes(baseUrl + 'data/Settings/PlayerDef.ini'));
+    // Its size (files.json) shows whether all of it came.
+    const { value } = await fetchJson(gameUrl + 'files.json'), name = 'Settings/PlayerDef.ini';
+    template = latin1Decode(await fetchBytes(baseUrl + 'data/' + name, { size: (value.files.find(([f]) => f === name) || [])[1] }));
   },
   exists: (n) => gameFiles.has(file(n)),
   /** One player's data, read from its INI file, or null. world and completed come from the game's own progress keys. */

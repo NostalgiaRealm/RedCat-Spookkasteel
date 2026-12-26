@@ -15,7 +15,7 @@ import { createRecorder } from '../render/remote.js';
 import { createTextRasteriser } from './text.js';
 
 import { CTRL, RING, REC, EV, SET } from './shared.js';
-import { shareGate, onServerBusy, fetchOk, fetchBytes, fetchSyncBytes, passing, DownloadFailed } from './fetch-gate.js';
+import { shareGate, onServerBusy, fetchJson, fetchBytes, fetchSyncBytes, passing, DownloadFailed } from './fetch-gate.js';
 let ctrl, ring;
 let t0 = 0, pausedTotal = 0;
 const post = (msg, transfer) => self.postMessage(msg, transfer || []);
@@ -104,10 +104,12 @@ async function start(init) {
   shareGate(init.gate);
   onServerBusy((ms) => post({ t: 'busy', ms }));
   post({ t: 'status', s: 'Het spel laden…' });
-  const json = (name) => fetchOk(gameBase + name).then((r) => r.json());
-  const optional = (name) => fetchOk(gameBase + name).then((r) => r.json(), () => null);       // none: every file by itself, on its first use
+  const json = (name) => fetchJson(gameBase + name).then((r) => r.value);
+  const optional = (name) => json(name).catch(() => null);       // none: every file by itself, on its first use
+  // a program that ends early does not validate; a code map that does shows only by its size (files.json has it)
+  const listed = json('files.json');
   const [wasmBytes, meta, codeMap, manifest, lists, packList] = await Promise.all([
-    fetchBytes(gameBase + 'spook.wasm'), json('spook.meta.json'), fetchBytes(gameBase + 'spook.codemap.bin'), json('files.json'), optional('preload.json'), optional('packs.json'),
+    fetchBytes(gameBase + 'spook.wasm', { whole: (b) => WebAssembly.validate(b) }), json('spook.meta.json'), fetchBytes(gameBase + 'spook.codemap.bin', { whole: async (b) => !(b.length < (await listed).codeMapBytes) }), listed, optional('preload.json'), optional('packs.json'),
   ]);
   const compiling = WebAssembly.compile(wasmBytes);
 
@@ -186,7 +188,7 @@ async function start(init) {
   // that the game's own request is answered from the browser's cache
   const laterPack = packs.find((p) => p.name === `w${launchWorld}-later`);
   const world = lists && lists.worlds ? lists.worlds[launchWorld] : null;
-  const later = laterPack ? [laterPack.href] : world ? (world.later || []).filter((name) => byName.has(name) && !loaded.has(name)).map(urlOf) : [];
+  const later = laterPack ? [[laterPack.href, laterPack.size]] : world ? (world.later || []).filter((name) => byName.has(name) && !loaded.has(name)).map((name) => [urlOf(name), byName.get(name).size]) : [];
   loaded.clear();
   for (const [path, b64] of init.saved || []) {
     const bin = atob(b64);

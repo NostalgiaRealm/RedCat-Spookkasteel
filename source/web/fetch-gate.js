@@ -99,8 +99,8 @@ export async function fetchOk(url, options) {
   }
 }
 
-/** The whole body of a good answer, as bytes; `size`: the length it must have (an error page that came with 200 is not taken). */
-export async function fetchBytes(url, { size = -1, progress = null, ...options } = {}) {
+/** The whole body of a good answer, as bytes; `size`: the length it must have (an error page that came with 200 is not taken); `whole(bytes)`: false when part is missing, for a file of unknown length. */
+export async function fetchBytes(url, { size = -1, progress = null, whole = null, ...options } = {}) {
   for (let tries = 1; ; tries++) {
     // asked again past the browser's cache, which may have kept a body that ended early
     const r = await fetchOk(url, tries > 1 ? { ...options, cache: 'reload' } : options);
@@ -120,7 +120,7 @@ export async function fetchBytes(url, { size = -1, progress = null, ...options }
       } else bytes = new Uint8Array(await r.arrayBuffer());
     } catch (e) { bytes = null; }            // the connection broke off: asked for again
     const sent = !r.headers.get('Content-Encoding') && Number(r.headers.get('Content-Length'));
-    if (bytes && (size < 0 ? !(bytes.length < sent) : bytes.length === size)) return bytes;
+    if (bytes && (size < 0 ? !(bytes.length < sent) : bytes.length === size) && (!whole || await whole(bytes))) return bytes;
     if (counted) progress(-counted);
     // more than the file has is not a body that ended early: no use in waiting long for it
     if (tries >= (bytes && size >= 0 && bytes.length > size ? 3 : ROUNDS)) throw new DownloadFailed(url, r.status);
@@ -128,6 +128,13 @@ export async function fetchBytes(url, { size = -1, progress = null, ...options }
     pauseUntil(Date.now() + ms);
     if (busyNotice) busyNotice(ms, url);
   }
+}
+
+/** A list, and its bytes. One that ends early does not parse: it is waited for and asked again. */
+export async function fetchJson(url, options) {
+  let value;
+  const bytes = await fetchBytes(url, { ...options, whole: (b) => { try { value = JSON.parse(new TextDecoder().decode(b)); return true; } catch (e) { return false; } } });
+  return { value, bytes };
 }
 
 /**
@@ -167,7 +174,7 @@ export function fetchSyncBytes(url, { size = -1, sleep }) {
 export function loadImage(img, src, failed = () => {}) {
   const viaGate = async () => {
     img.onerror = failed;
-    try { img.src = URL.createObjectURL(await (await fetchOk(src)).blob()); } catch (e) { failed(); }
+    try { img.src = URL.createObjectURL(new Blob([await fetchBytes(src)])); } catch (e) { failed(); }
   };
   if (limited()) { viaGate(); return; }
   img.onerror = viaGate;

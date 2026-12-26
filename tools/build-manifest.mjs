@@ -20,5 +20,8 @@ const walk = (dir, rel) => {
 };
 walk(ORIGINALS, '');
 fs.mkdirSync(path.join(ROOT, 'public/game'), { recursive: true });
-fs.writeFileSync(path.join(ROOT, 'public/game/files.json'), JSON.stringify({ base: 'data/', files: out }));
+// The size of the code map is kept here, not in spook.meta.json: that file is the identity of a saved state (source/web/game.js, buildId).
+const codeMap = path.join(ROOT, 'public/game/spook.codemap.bin');
+const codeMapBytes = fs.existsSync(codeMap) ? fs.statSync(codeMap).size : undefined;
+fs.writeFileSync(path.join(ROOT, 'public/game/files.json'), JSON.stringify({ base: 'data/', codeMapBytes, files: out }));
 console.log(`${out.length} files, ${(out.reduce((s, f) => s + f[1], 0) / 1048576).toFixed(1)} MB -> public/game/files.json`);

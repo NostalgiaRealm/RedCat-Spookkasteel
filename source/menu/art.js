@@ -6,7 +6,7 @@
 // Without the list (the development server, tools/serve.mjs, answers null) every picture comes by itself, as before.
 // The pictures the first screen shows are asked for by the browser before any script runs; those
 // requests stay.
-import { fetchOk, fetchBytes } from '../web/fetch-gate.js';
+import { fetchJson, fetchBytes } from '../web/fetch-gate.js';
 
 const blobs = new Map();          // file name below assets/menu/ -> blob: URL
 const nameOf = (src) => (/assets\/menu\/([^/?#"')]+)$/.exec(String(src)) || [])[1];
@@ -31,7 +31,7 @@ function rewriteRules(rules) {
 /** Fetches the pack and points the page at it. Resolves true when that was done, false when every picture comes by itself. */
 export async function loadArt(listUrl) {
   let list;
-  try { list = await (await fetchOk(listUrl)).json(); } catch (e) { return false; }
+  try { list = (await fetchJson(listUrl)).value; } catch (e) { return false; }
   if (!list) return false;          // (the development server's answer)
   let bytes;
   try { bytes = await fetchBytes(new URL(list.url, document.baseURI).href, { size: list.size }); } catch (e) { console.warn('[menu] de afbeeldingen van het menu komen los:', e.message); return false; }
