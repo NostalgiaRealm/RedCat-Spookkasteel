@@ -102,8 +102,9 @@ export async function fetchOk(url, options) {
 /** The whole body of a good answer, as bytes; `size`: the length it must have (an error page that came with 200 is not taken). */
 export async function fetchBytes(url, { size = -1, progress = null, ...options } = {}) {
   for (let tries = 1; ; tries++) {
-    const r = await fetchOk(url, options);
-    let bytes;
+    // asked again past the browser's cache, which may have kept a body that ended early
+    const r = await fetchOk(url, tries > 1 ? { ...options, cache: 'reload' } : options);
+    let bytes, counted = 0;
     try {
       if (progress && r.body && size > 0) {
         bytes = new Uint8Array(size);
@@ -113,15 +114,27 @@ export async function fetchBytes(url, { size = -1, progress = null, ...options }
           const { done, value } = await reader.read();
           if (done) break;
           if (at + value.length > size) { reader.cancel().catch(() => {}); at = -1; break; }
-          bytes.set(value, at); at += value.length; progress(value.length);
+          bytes.set(value, at); at += value.length; counted += value.length; progress(value.length);
         }
         if (at !== size) bytes = null;
       } else bytes = new Uint8Array(await r.arrayBuffer());
     } catch (e) { bytes = null; }            // the connection broke off: asked for again
-    if (bytes && (size < 0 || bytes.length === size)) return bytes;
-    if (tries >= 3) throw new DownloadFailed(url, r.status);
+    const sent = !r.headers.get('Content-Encoding') && Number(r.headers.get('Content-Length'));
+    if (bytes && (size < 0 ? !(bytes.length < sent) : bytes.length === size)) return bytes;
+    if (counted) progress(-counted);
+    // more than the file has is not a body that ended early: no use in waiting long for it
+    if (tries >= (bytes && size >= 0 && bytes.length > size ? 3 : ROUNDS)) throw new DownloadFailed(url, r.status);
+    const ms = waitTime(null, tries - 1);
+    pauseUntil(Date.now() + ms);
+    if (busyNotice) busyNotice(ms, url);
   }
 }
+
+/**
+ * The address for asking again after a short answer: a synchronous request cannot pass the cache in every browser
+ * (WebKit and Firefox may hand back the short body they kept), another address does. Servers ignore the addition.
+ */
+const askAgain = (url) => `${url}${String(url).includes('?') ? '&' : '?'}retry=${Date.now().toString(36)}`;
 
 /**
  * A synchronous GET, for the game thread, which may wait (it is not the page). sleep(ms) waits.
@@ -133,7 +146,7 @@ export function fetchSyncBytes(url, { size = -1, sleep }) {
     for (let left = resumeAt() - Date.now(); left > 0; left = resumeAt() - Date.now()) sleep(left);
     const at = Date.now();
     const x = new XMLHttpRequest();
-    x.open('GET', url, false);
+    x.open('GET', tries > 1 ? askAgain(url) : url, false);
     x.responseType = 'arraybuffer';
     let status = 0;
     try { x.send(); status = x.status; } catch (e) { status = 0; }
