@@ -1,0 +1,13 @@
+Version 2.0.6 asks again by itself when a download ends early. Players, settings and saved places from 2.0.0 to 2.0.5 are kept.
+
+## Fixes
+
+- **Interrupted downloads:** when a download ended early or the connection broke, loading could stop or ask you to try again. The game now waits and asks again by itself.
+
+## Tested and Not Tested
+
+- **Tested:** the first download of every data file was cut in half, broken off or refused by a local server. The game asked for each again by itself and started world 1. Cut and broken downloads in Chromium and Firefox, refusals (429 and 503) in Chromium. In WebKit only the first files were checked, because the test build of that browser crashes when the game starts.
+- **Start of the desktop packages and the website update:** results in `docs/functional-parity.md`, added after the release.
+- **Not tested in this version:** play-throughs, the Android packages, the macOS packages and native Windows. The game itself is the same as in 2.0.5.
+
+Building it yourself: `docs/building.md`. Putting it on your own website: `docs/hosting.md`.
