@@ -204,6 +204,8 @@ try {
       check('old: supplies (score, potions) and F5: a save state of world 1', report.cheat && report.cheat.potions >= 100 && report.saved && report.saved.world === 1, { cheat: report.cheat, saved: report.saved });
       await stopGame();
       report.savedAfterStop = await saveInfo();
+      // what the update must keep: on a slow machine the game itself lowers the render scale and switches MSAA off
+      report.settingsAtEnd = await settings();
       report.player = await player();
       check('old: Spel stoppen left the save state; the player file', !!report.savedAfterStop, { save: report.savedAfterStop, player: report.player });
       report.media = mediaRanges();
@@ -234,12 +236,13 @@ try {
       check('open tab: a reload brings the new build, player "Tab" kept', report.revision === NEW && (await player())?.name === 'Tab', { revision: report.revision, player: (await player())?.name });
     }
   } else if (step === 'return') {
+    const kept = JSON.parse(fs.readFileSync(path.join(out, 'old.json'), 'utf8')).settingsAtEnd;
     await toMenu({ leader: 6000, intro: 8000 });
     check(`runs the new build (${NEW})`, report.revision === NEW, report.revision);
     report.player = await player();
     report.settings = await settings();
     report.saved = await saveInfo();
-    check('returning: player "Upgrade", MSAA 2x, the frame counter and the saved place kept', report.player?.name === 'Upgrade' && Number(report.settings.msaa) === 2 && report.settings.showFps && !!report.saved, { player: report.player?.name, settings: report.settings, saved: report.saved });
+    check('returning: player "Upgrade", MSAA and the frame counter as the old build left them, the saved place kept', report.player?.name === 'Upgrade' && Number(report.settings.msaa) === Number(kept.msaa) && report.settings.showFps && !!report.saved, { player: report.player?.name, settings: report.settings, saved: report.saved });
     report.mediaBefore = mediaRanges();
     setMark();
     await choose('adventure');
@@ -253,12 +256,13 @@ try {
     const saved = await f5();
     check('returning: F5 in the new build', saved && saved.savedAt > (report.saved?.savedAt || 0), saved);
     await stopGame();
+    const closed = await settings();
     await ctx.close(); requests = []; started = []; setMark();
     await launch();
     await page.goto(base);
     await toMenu();
     const p2 = await player(), s2 = await settings(), i2 = await saveInfo();
-    check('returning: closed and opened again: player, settings, saved place kept', p2?.name === 'Upgrade' && Number(s2.msaa) === 2 && s2.showFps && i2 && i2.savedAt >= saved.savedAt, { player: p2?.name, settings: s2, saved: i2 });
+    check('returning: closed and opened again: player, settings, saved place kept', p2?.name === 'Upgrade' && Number(s2.msaa) === Number(closed.msaa) && s2.showFps && i2 && i2.savedAt >= saved.savedAt, { player: p2?.name, settings: s2, saved: i2 });
     await cheat('cheat-unlock-levels');
     await snelspel(4);
     const v = await play('return-caves');
